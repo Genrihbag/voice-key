@@ -21,7 +21,6 @@ internal sealed partial class NativePanel : IDisposable
     Window window;
     Window flyout;
     DispatcherTimer timer;
-    CancellationTokenSource download;
     readonly CancellationTokenSource lifetime=new CancellationTokenSource();
     bool closing;
     T Get<T>(string id) where T:class => (T)window.FindName(id);
@@ -32,7 +31,7 @@ internal sealed partial class NativePanel : IDisposable
     readonly Hotkey hotkey;
     int key;
     bool listening;
-    bool WantsCuda=>Combo("Backend").SelectedIndex==1 || (Combo("Backend").SelectedIndex==0 && Packages.Nvidia);
+    bool WantsCuda=>Combo("Backend").SelectedIndex!=2 && Packages.Nvidia;
     public NativePanel(Hotkey hotkey,Func<Settings> read,Action<Settings> apply,Func<string> status)
     {this.hotkey=hotkey;this.read=read;this.apply=apply;this.status=status;}
     void EndCapture()
@@ -47,7 +46,7 @@ internal sealed partial class NativePanel : IDisposable
     {
         if(window==null)Create();
         window.Show();
-        window.WindowState=WindowState.Normal;
+        if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;
         window.Activate();
     }
 
@@ -55,8 +54,22 @@ internal sealed partial class NativePanel : IDisposable
     {
         using var stream=typeof(NativePanel).Assembly.GetManifestResourceStream("panel");
         window=(Window)XamlReader.Load(stream);
+        using var fields=typeof(NativePanel).Assembly.GetManifestResourceStream("fields");
+        window.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Load(fields));
         window.Icon=Logo();
         Get<Image>("Brand").Source=window.Icon;
+        Get<Button>("Minimize").Click+=(s,e)=>SystemCommands.MinimizeWindow(window);
+        Get<Button>("Maximize").Click+=(s,e)=>{
+            if(window.WindowState==WindowState.Maximized)SystemCommands.RestoreWindow(window);
+            else SystemCommands.MaximizeWindow(window);
+        };
+        Get<Button>("HideApp").Click+=(s,e)=>window.Close();
+        window.StateChanged+=(s,e)=>{
+            bool max=window.WindowState==WindowState.Maximized;
+            ((FrameworkElement)window.Content).Margin=new Thickness(max?8:0);
+            Get<System.Windows.Shapes.Path>("SizeGlyph").Data=Geometry.Parse(max?"M1,3 H9 V11 H1 Z M3,3 V1 H11 V9 H9":"M1,1 H11 V11 H1 Z");
+            System.Windows.Automation.AutomationProperties.SetName(Get<Button>("Maximize"),max?"Восстановить":"Развернуть");
+        };
         ElementHost.EnableModelessKeyboardInterop(window);
         window.Closing+=(s,e)=>{if(!closing){e.Cancel=true;window.Hide();}};
         window.IsVisibleChanged+=(s,e)=>{if(timer!=null)timer.IsEnabled=window.IsVisible;};
@@ -82,9 +95,8 @@ internal sealed partial class NativePanel : IDisposable
         if(Combo("Mic").SelectedIndex<0)Combo("Mic").SelectedValue="-1";
         Combo("Output").SelectedIndex=Array.IndexOf(outputs,cfg.output);
         Combo("Mode").SelectedIndex=local.protocol=="ws"?0:1;
-        Combo("Backend").SelectedIndex=Array.IndexOf(backends,local.acceleration);
+        Combo("Backend").SelectedIndex=Math.Max(0,Array.IndexOf(backends,local.acceleration));
         Combo("GestureMode").SelectedIndex=cfg.hold?0:1;
-        Switch("BusyCursor").IsChecked=cfg.busyCursor;
         Switch("Sound").IsChecked=cfg.sounds;
         Input("Dictionary").Text=local.dictionary;
         InitCatalog();
@@ -96,9 +108,12 @@ internal sealed partial class NativePanel : IDisposable
             Input("Url").Text=api.url;
             Input("RemoteModel").Text=api.model;
         }
+        Get<Button>("Forget").Click+=(s,e)=>ForgetKey();
+        Input("Url").TextChanged+=(s,e)=>KeyState();
         Switch("Remote").Click+=(s,e)=>RemoteFields();
+        KeyState();
         RemoteFields();
-        Combo("Backend").SelectionChanged+=(s,e)=>Refresh();
+        Combo("Backend").SelectionChanged+=(s,e)=>Models();
         Get<Button>("Save").Click+=(s,e)=>Save();
         Get<Button>("Clear").Click+=(s,e)=>{Input("Test").Clear();Input("Test").Focus();};
         timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(600)};
@@ -112,9 +127,33 @@ internal sealed partial class NativePanel : IDisposable
         var tab=Get<RadioButton>(name+"Tab");
         tab.IsChecked=true;
         Label("TitleText",tab.Content.ToString());
+        Get<Button>("Save").Visibility=name=="About"?Visibility.Collapsed:Visibility.Visible;
+        Label("Feedback","");
         Get<ScrollViewer>("Scroll").ScrollToTop();
     }
     void RemoteFields()=>Get<StackPanel>("RemoteFields").Visibility=Switch("Remote").IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+    void KeyState()
+    {
+        bool saved=read().profiles.TryGetValue("API",out var p) && !string.IsNullOrEmpty(p.secret) &&
+            p.url==Input("Url").Text.Trim().TrimEnd('/');
+        Get<Button>("Forget").Visibility=saved?Visibility.Visible:Visibility.Collapsed;
+        Label("KeyStatus",saved?"Ключ сохранён":"");
+    }
+    void ForgetKey()
+    {
+        if(MessageBox.Show(window,"Удалить сохранённый ключ API?","VoiceKey",MessageBoxButton.YesNo,
+            MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        try
+        {
+            var next=Snapshot();
+            next.profiles["API"].secret="";
+            apply(next);
+            Get<PasswordBox>("Password").Clear();
+            KeyState();
+            Label("Feedback","Ключ удалён");
+        }
+        catch(Exception ex){Label("Feedback",ex.Message);}
+    }
     void Import()
     {
         var dialog=new Microsoft.Win32.OpenFileDialog{Filter="Словари UTF-8 (*.txt;*.tsv)|*.txt;*.tsv"};
@@ -133,24 +172,22 @@ internal sealed partial class NativePanel : IDisposable
     }
     void State()
     {
-        if(hardware!=Packages.HardwareInfo && download==null)Models();
+        if(hardware!=Packages.HardwareInfo || device!=Engine.Device)Models();
         var p=read().Active();
         bool ready=Packages.Ready(p);
         Label("State",ready?status():"Нужна модель");
-        Label("Engine",p.url==Profile.Local?Engine.Status:"Внешний API");
-        Label("DeviceStatus",p.url==Profile.Local?(ready?Engine.Status:"Сначала скачайте модель"):p.model+" · API");
+        string title=p.url!=Profile.Local?p.model+" · API":!ready?"Скачайте модель":Engine.Status=="Ожидание"?
+            Packages.Model(p).Title+" · "+(Packages.UseGpu(p)?"GPU":"CPU"):Engine.Status;
+        Label("Engine",title);
+        Label("DeviceStatus",title);
     }
     void Refresh()
     {
         var cfg=read();
         Label("Shortcut",(cfg.hold?"Удерживайте ":"Нажмите ")+Hotkey.Describe(cfg.key));
-        Label("Gesture",cfg.hold?"Говорите и отпустите клавишу. Esc отменяет запись.":"Нажмите ещё раз для остановки. Esc отменяет запись.");
-        bool busy=download!=null;
-        Combo("Backend").IsEnabled=Get<Button>("Save").IsEnabled=Input("Search").IsEnabled=!busy;
-        Label("ModeHint",Switch("Remote").IsChecked==true?"Используется внешний сервер.":"В обоих режимах распознавание идёт в фоне.");
+        Label("Gesture",cfg.hold?"Отпустите для остановки":"Повторное нажатие остановит запись");
         Models();
         Topics();
-        Label("Sources","github.com/ggml-org/whisper.cpp  ·  b5907\nhuggingface.co/ggerganov/whisper.cpp · ggml-org/parakeet-GGUF");
     }
     void Save()
     {
@@ -160,7 +197,7 @@ internal sealed partial class NativePanel : IDisposable
             var next=new Settings {
                 key=this.key,device=int.Parse((string)Combo("Mic").SelectedValue),
                 output=outputs[Combo("Output").SelectedIndex],sounds=Switch("Sound").IsChecked==true,
-                hold=Combo("GestureMode").SelectedIndex==0,busyCursor=Switch("BusyCursor").IsChecked==true
+                hold=Combo("GestureMode").SelectedIndex==0
             };
             var local=next.Active();
             local.acceleration=backends[Combo("Backend").SelectedIndex];
@@ -177,18 +214,18 @@ internal sealed partial class NativePanel : IDisposable
                 p.Validate();
                 string key=Get<PasswordBox>("Password").Password.Trim();
                 if(key!="")p.SetKey(key);
-                else if(exists && old.url==p.url && Switch("Forget").IsChecked!=true)p.secret=old.secret;
+                else if(exists && old.url==p.url)p.secret=old.secret;
                 next.profiles["API"]=p;
                 next.current="API";
             }
             else
             {
                 if(exists)next.profiles["API"]=old;
-                if(local.acceleration=="cuda" && !Packages.Cuda.Installed)
-                {Page("Models");throw new ArgumentException("Скачайте движок CUDA на плитке модели.");}
+                if(Packages.Model(local)!=Packages.Giga && local.acceleration=="cuda" && (!Packages.Nvidia || !Packages.Cuda.Installed))
+                {Page("Models");throw new ArgumentException(Packages.Nvidia?"Скачайте ускорение NVIDIA.":"Видеокарта NVIDIA не обнаружена.");}
             }
             apply(next);
-            Get<PasswordBox>("Password").Clear();Switch("Forget").IsChecked=false;
+            Get<PasswordBox>("Password").Clear();KeyState();
             Refresh();State();Page("Home");Label("Feedback","Настройки сохранены");
         }
         catch(Exception e){Label("Feedback",e.Message);}
@@ -249,7 +286,7 @@ internal sealed partial class NativePanel : IDisposable
     }
     public void Dispose()
     {
-        closing=true;lifetime.Cancel();download?.Cancel();timer?.Stop();window?.Close();flyout?.Close();
+        closing=true;lifetime.Cancel();timer?.Stop();window?.Close();flyout?.Close();
     }
     public static void Check()
     {
@@ -264,18 +301,28 @@ internal sealed partial class NativePanel : IDisposable
         {
             panel.Page(name);
             var root=(FrameworkElement)panel.window.Content;
-            root.Measure(new Size(820,640));root.Arrange(new Rect(0,0,820,640));root.UpdateLayout();
+            root.Measure(new Size(850,710));root.Arrange(new Rect(0,0,850,710));root.UpdateLayout();
             if(name=="Words" || name=="Home" || name=="Models" || name=="Controls" || name=="About")
             {
-                var image=new RenderTargetBitmap(820,640,96,96,PixelFormats.Pbgra32);
+                var image=new RenderTargetBitmap(850,710,96,96,PixelFormats.Pbgra32);
                 image.Render(root);
                 var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
                 using var output=File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,name+".png"));
                 encoder.Save(output);
             }
         }
-        if(panel.key!=163 || panel.Combo("Mic").SelectedValue==null || panel.Get<ItemsControl>("ModelList").Items.Count!=Packages.Models.Length ||
+        if(panel.key!=163 || panel.Combo("Mic").SelectedValue==null || panel.Get<ItemsControl>("ModelList").Items.Count!=Packages.Models.Select(m=>m.Title).Distinct().Count() ||
            panel.Get<ItemsControl>("TopicList").Items.Count!=Lexicon.Names.Count)throw new Exception("Invalid UI bindings");
+        panel.Page("Words");
+        var tile=(Tile)panel.Get<ItemsControl>("ModelList").Items[0];
+        using var cts=new CancellationTokenSource();
+        tile.Transfer=cts;panel.transfers.Add(Id(tile),tile);
+        panel.Refresh();
+        panel.Input("Search").Text="стоматология";
+        if(!panel.Input("Search").IsEnabled || !panel.Get<Button>("Save").IsEnabled ||
+           panel.Get<ItemsControl>("TopicList").Items.Count!=1 || !panel.Combo("Backend").IsEnabled)
+            throw new Exception("Download blocked settings or search");
+        if(panel.Get<Button>("Forget").Visibility!=Visibility.Collapsed)throw new Exception("Missing API key should not offer deletion");
         Console.WriteLine("OK: six pages, model and dictionary catalogs");
     }
 }

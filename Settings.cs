@@ -96,9 +96,7 @@ internal sealed class Settings
     public int key { get; set; }=163;
     public bool hold { get; set; }=true;
     public bool sounds { get; set; }=true;
-#if NATIVE
-    public bool busyCursor {get;set;}=false;
-#else
+#if !NATIVE
     public bool indicator { get; set; }=true;
 #endif
     public int device { get; set; }=-1;

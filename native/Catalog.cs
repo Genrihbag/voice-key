@@ -1,5 +1,7 @@
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -36,18 +38,35 @@ internal sealed partial class NativePanel
     sealed class Tile : INotifyPropertyChanged
     {
         public Packages Model;
+        public Packages[] Variants {get;set;}
+        public bool HasVariants=>Variants?.Length>1;
+        public Action<Tile> Changed;
+        public Packages Variant
+        {
+            get=>Model;
+            set
+            {
+                if(value==null || value==Model || Busy)return;
+                Model=value;Changed(this);Update("");
+            }
+        }
         public int Topic;
         public string Title {get;set;}
         public string Summary {get;set;}
+        public string Device {get;set;}
         public string Details {get;set;}
         public bool Recommended {get;set;}
         public bool Installed {get;set;}
         public bool Active {get;set;}
-        public bool Busy {get;set;}
+        public CancellationTokenSource Transfer;
+        public bool Busy=>Transfer!=null;
+        public bool CanChoose=>!Busy;
+        public bool Paused=>Model!=null && File.Exists(Model.Location+".part");
         public bool Enabled {get;set;}
         public bool CanDelete=>Installed && !Active;
-        public string ActionText=>Busy?(Model==null?"Отменить":"Приостановить"):
-            !Installed?"Скачать":!Active?"Включить":Model==null?"Выключить":"";
+        public bool Stopping;
+        public string ActionText=>Stopping?"Останавливаю…":Busy?(Model==null?"Отменить":"Приостановить"):
+            !Installed?(Paused?"Продолжить":"Скачать"):!Active?"Включить":Model==null?"Выключить":"";
         public string Progress {get;private set;}
         public double Percent {get;private set;}
         public event PropertyChangedEventHandler PropertyChanged;
@@ -59,7 +78,17 @@ internal sealed partial class NativePanel
             PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(null));
         }
     }
-    string hardware;
+    string hardware,device;
+    readonly Dictionary<string,Tile> transfers=new Dictionary<string,Tile>();
+    readonly SemaphoreSlim runtimeLock=new SemaphoreSlim(1);
+    static string Id(Tile tile)=>tile.Model?.Title??"terms-"+tile.Topic;
+    readonly Dictionary<string,Packages> selections=new Dictionary<string,Packages>();
+    Tile VisibleTile(Tile tile)=>transfers.TryGetValue(Id(tile),out var busy)?busy:tile;
+    Settings Snapshot()
+    {
+        var json=new JavaScriptSerializer();
+        return json.Deserialize<Settings>(json.Serialize(read()));
+    }
     void InitCatalog()
     {
         using var r=typeof(NativePanel).Assembly.GetManifestResourceStream("tiles");
@@ -71,7 +100,8 @@ internal sealed partial class NativePanel
             list.ItemTemplate=(DataTemplate)resources["PackageTile"];
             list.AddHandler(Button.ClickEvent,new RoutedEventHandler(TileClick));
         }
-        Input("Search").TextChanged+=(s,e)=>Topics();
+        Input("Search").TextChanged+=(s,e)=>FilterTopics();
+        Get<Button>("CudaButton").Click+=(s,e)=>Transfer(VisibleTile(new Tile{Model=Packages.Cuda,Title="Ускорение NVIDIA"}));
     }
 
     void Models()
@@ -79,39 +109,78 @@ internal sealed partial class NativePanel
         var p=read().Active();
         bool gpu=WantsCuda;
         hardware=Packages.HardwareInfo;
-        long runtime=(Packages.Cpu.Installed?0:Packages.Cpu.Size)+(gpu&&!Packages.Cuda.Installed?Packages.Cuda.Size:0);
-        Label("Hardware",hardware+(runtime>0?$"\nПри первой загрузке: ещё {runtime/1000000} МБ для движка.":""));
+        device=Engine.Device;
+        Label("Hardware",hardware);
+        CudaState();
         var recommended=Packages.Recommended(gpu);
-        Get<ItemsControl>("ModelList").ItemsSource=Packages.Models.OrderByDescending(m=>m==recommended).Select(m=>new Tile{
-            Model=m,Title=m.Title,Summary=m.SizeText+" · "+(m.Id.StartsWith("parakeet")?"Parakeet":"Whisper"),
-            Details=m.Details(gpu)+"\n"+m.Url.Split(new[]{"/resolve/"},StringSplitOptions.None)[0],
-            Installed=m.Installed && runtime==0,Active=m.Installed && runtime==0 && p.url==Profile.Local && p.model==m.Id &&
-                p.acceleration==backends[Combo("Backend").SelectedIndex],
-            Recommended=m==recommended,Enabled=true
-        }).ToArray();
+        var groups=Packages.Models.GroupBy(m=>m.Title).ToArray();
+        Label("ModelCount",$"{groups.Length} моделей · {Packages.Models.Length} варианта");
+        Get<ItemsControl>("ModelList").ItemsSource=groups.Select(group=>{
+            var variants=group.ToArray();
+            if(!selections.TryGetValue(group.Key,out var selected))
+                selected=variants.FirstOrDefault(m=>p.model==m.Id && m.Available) ??
+                    variants.FirstOrDefault(m=>m.Installed || File.Exists(m.Location+".part")) ?? variants[0];
+            var tile=new Tile{Model=selected,Title=group.Key,Variants=variants,Changed=Describe,Enabled=true,
+                Recommended=group.Key==recommended.Title};
+            Describe(tile);
+            return VisibleTile(tile);
+        }).OrderByDescending(t=>t.Active).ThenByDescending(t=>t.Recommended).ToArray();
     }
 
+    void Describe(Tile t)
+    {
+        var m=t.Model;
+        selections[m.Title]=m;
+        var p=read().Active();
+        t.Installed=m.Available;
+        t.Active=t.Installed && p.url==Profile.Local && p.model==m.Id;
+        t.Summary=m.SizeText+" · "+m.Precision+(m==Packages.Giga?
+            (!Packages.Ort.Installed?" + 78 МБ ONNX":""):!Packages.Cpu.Installed?" + 9 МБ движок":"");
+        t.Device=t.Active && device!=""?"Сейчас: "+device:m==Packages.Giga?"CPU":"CPU · GPU";
+        t.Details=m.Details(WantsCuda)+(m==Packages.Giga?"":"\n"+m.Id);
+    }
+
+    void CudaState()
+    {
+        var cuda=Packages.Cuda;
+        Get<DockPanel>("CudaRow").Visibility=Packages.Nvidia?Visibility.Visible:Visibility.Collapsed;
+        bool busy=transfers.TryGetValue(cuda.Title,out var tile);
+        var button=Get<Button>("CudaButton");
+        button.Visibility=busy || !cuda.Installed?Visibility.Visible:Visibility.Collapsed;
+        button.Content=busy?tile.ActionText:File.Exists(cuda.Location+".part")?"Продолжить":"Скачать";
+        Label("CudaInfo",busy?tile.Progress:cuda.Installed?"Установлено · Whisper и Parakeet":cuda.SizeText+" · для Whisper и Parakeet");
+        var progress=Get<ProgressBar>("CudaProgress");
+        progress.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
+        if(busy)progress.Value=tile.Percent;
+    }
+
+    Tile[] topics=Array.Empty<Tile>();
     void Topics()
     {
         var enabled=read().profiles["Локально"].topics;
-        string search=Input("Search").Text.Trim().ToLowerInvariant();
-        if(search.Length>5)search=search.TrimEnd('а','я','и','ы','е','о','й');
-        var rows=Lexicon.Names.Where(pair=>pair.Value.ToLowerInvariant().Contains(search) ||
-            (search=="прав" && pair.Key==769013) || (search=="ит" && pair.Key==Lexicon.Tech))
-            .Select(pair=>new Tile {
+        topics=Lexicon.Names
+            .Select(pair=>VisibleTile(new Tile {
                 Topic=pair.Key,Title=pair.Value,Installed=Lexicon.Installed(pair.Key),Active=enabled.Contains(pair.Key),
                 Enabled=true,Summary=pair.Key==Lexicon.Tech?"Ustno · замены":"Викисловарь · ≈ "+Lexicon.Counts(pair.Key)+" статей",
                 Details=(pair.Key==Lexicon.Tech?"IT-замены · MIT":"Подсказки для Whisper · CC BY-SA 4.0")+"\n"+Lexicon.Source(pair.Key)
-            }).OrderByDescending(t=>t.Active).ThenByDescending(t=>t.Installed).ToArray();
+            })).OrderByDescending(t=>t.Active).ThenByDescending(t=>t.Installed).ToArray();
+        FilterTopics();
+    }
+    void FilterTopics()
+    {
+        string search=Input("Search").Text.Trim().ToLowerInvariant();
+        Get<TextBlock>("Placeholder").Visibility=search.Length==0?Visibility.Visible:Visibility.Collapsed;
+        if(search.Length>=5)search=Regex.Replace(search,@"(ия|ика|ура|ина|ая|ство|о|а)$","");
+        var rows=topics.Where(t=>t.Title.IndexOf(search,StringComparison.OrdinalIgnoreCase)>=0 ||
+            (search=="прав" && t.Topic==769013) || (search=="ит" && t.Topic==Lexicon.Tech)).ToArray();
         Label("TopicCount",$"Поиск по специальности · {rows.Length} из {Lexicon.Names.Count}");
+        Get<TextBlock>("NoMatches").Visibility=rows.Length==0?Visibility.Visible:Visibility.Collapsed;
         Get<ItemsControl>("TopicList").ItemsSource=rows;
     }
 
-    async void TileClick(object sender,RoutedEventArgs e)
+    void TileClick(object sender,RoutedEventArgs e)
     {
         if(!(e.OriginalSource is Button b) || !(b.DataContext is Tile tile))return;
-        if(tile.Busy){download?.Cancel();return;}
-        if(download!=null){Label("Feedback","Дождитесь загрузки или приостановите её.");return;}
         var m=tile.Model;
         if(b.Name=="Delete")
         {
@@ -127,33 +196,67 @@ internal sealed partial class NativePanel
             return;
         }
         if(b.Name!="Action")return;
-        var source=download=new CancellationTokenSource();
-        var progress=new Progress<string>(v=>{if(download==source)tile.Update(v);});
-        tile.Busy=true;
+        Transfer(tile);
+    }
+    async void Transfer(Tile tile)
+    {
+        var id=Id(tile);
+        if(transfers.TryGetValue(id,out var running))
+        {
+            if(running.Stopping)return;
+            running.Stopping=true;
+            var old=running.Transfer;
+            running.Update("Останавливаю…");
+            if(running.Model==Packages.Cuda)CudaState();
+            await Task.Run(()=>{try{old.Cancel();}catch(ObjectDisposedException){}});
+            return;
+        }
+        var m=tile.Model;
+        var source=tile.Transfer=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        transfers.Add(id,tile);
+        var progress=new Progress<string>(v=>{
+            if(tile.Transfer!=source || tile.Stopping || source.IsCancellationRequested)return;
+            tile.Update(v);
+            if(m==Packages.Cuda)CudaState();
+        });
         tile.Update("Подготовка…");
-        Combo("Backend").IsEnabled=Get<Button>("Save").IsEnabled=Input("Search").IsEnabled=false;
+        if(m==Packages.Cuda)CudaState();
         try
         {
-            if(m!=null)
+            if(m==Packages.Cuda)
+                await Task.Run(()=>m.Install(progress,source.Token));
+            else if(m==Packages.Giga)
             {
-                await Packages.Cpu.Install(progress,source.Token);
-                await m.Install(progress,source.Token);
-                if(WantsCuda)await Packages.Cuda.Install(progress,source.Token);
+                foreach(var asset in new[]{Packages.Ort,Packages.Frontend,Packages.Tokens,m})
+                    await Task.Run(()=>asset.Install(progress,source.Token));
+            }
+            else if(m!=null)
+            {
+                await runtimeLock.WaitAsync(source.Token);
+                try {await Task.Run(()=>Packages.Cpu.Install(progress,source.Token));}
+                finally {runtimeLock.Release();}
+                await Task.Run(()=>m.Install(progress,source.Token));
             }
             else if(!tile.Installed)await Lexicon.Download(tile.Topic,source.Token,progress);
             source.Token.ThrowIfCancellationRequested();
-            var json=new JavaScriptSerializer();
-            var next=json.Deserialize<Settings>(json.Serialize(read()));
+            var next=Snapshot();
             var p=next.profiles["Локально"];
+            if(m==Packages.Cuda)
+            {
+                if(p.acceleration=="auto" && next.current=="Локально")apply(next);
+                Label("Feedback","Ускорение NVIDIA установлено");
+                return;
+            }
             if(m!=null)
             {
                 next.current="Локально";
                 p.model=m.Id;
-                p.acceleration=backends[Combo("Backend").SelectedIndex];
-                Switch("Remote").IsChecked=false;RemoteFields();
+                p.acceleration=backends[Math.Max(0,Combo("Backend").SelectedIndex)];
+                if(p.acceleration=="cuda" && !Packages.Cuda.Installed)p.acceleration="auto";
             }
             else p.topics=tile.Active?p.topics.Where(x=>x!=tile.Topic).ToArray():p.topics.Append(tile.Topic).Distinct().ToArray();
             apply(next);
+            if(m!=null){Switch("Remote").IsChecked=false;RemoteFields();}
             Label("Feedback",tile.Title+(tile.Active?" · выключено":" · включено"));
         }
         catch(Exception ex)
@@ -161,6 +264,12 @@ internal sealed partial class NativePanel
             Label("Feedback",source.IsCancellationRequested?(m==null?"Загрузка отменена":"Загрузка приостановлена"):
                 "Не удалось применить. "+ex.Message.Split('?')[0]);
         }
-        finally {source.Dispose();download=null;if(!closing){Refresh();State();}}
+        finally
+        {
+            transfers.Remove(id);
+            tile.Transfer=null;
+            source.Dispose();
+            if(!closing){Refresh();State();}
+        }
     }
 }

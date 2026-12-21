@@ -16,8 +16,17 @@ internal static class Engine
     static BinaryReader reader;
     static BinaryWriter writer;
     static string active;
-    static bool gpu,closed;
-    public static volatile string Status="Модель не загружена";
+    static bool gpu;
+    static volatile bool closed;
+    static int previewSamples;
+    const int IdleSeconds=30;
+    static readonly Stopwatch idle=new Stopwatch();
+    static readonly Timer release=new Timer(_=>{
+        lock(gate)
+            if(idle.IsRunning && idle.Elapsed.TotalSeconds>=IdleSeconds)Stop();
+    },null,Timeout.Infinite,Timeout.Infinite);
+    public static volatile string Status="Ожидание";
+    public static volatile string Device="";
     static Lexicon lexicon;
 
     public static void Prepare(Profile p)
@@ -26,9 +35,7 @@ internal static class Engine
             lock(gate)
             {
                 if(closed)return;
-                if(p.url!=Profile.Local || !Packages.Ready(p)){Stop();return;}
-                try {Start(p);}
-                catch(Exception e){Status=e.Message;}
+                if(active!=null && (p.url!=Profile.Local || active!=p.model || Packages.UseGpu(p)!=gpu))Stop();
             }
         });
     }
@@ -36,12 +43,19 @@ internal static class Engine
     static void Stop()
     {
         active=null;
+        Device="";
+        idle.Reset();
         if(process!=null)
         {
-            try {if(!process.HasExited)process.Kill();}catch(InvalidOperationException){}
+            try
+            {
+                if(!process.HasExited)process.Kill();
+                process.WaitForExit(3000);
+            }
+            catch(InvalidOperationException){}
             process.Dispose();process=null;
         }
-        Status="Модель не загружена";
+        Status="Ожидание";
     }
     public static void Close(){closed=true;lock(gate)Stop();}
     static string Read()
@@ -54,10 +68,15 @@ internal static class Engine
     }
     static void Launch(Profile p,Packages backend)
     {
-        string exe=Path.Combine(backend.Location,"VoiceEngine.exe");
-        var source=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"VoiceEngine.exe");
-        File.Copy(source,exe,true);
-        var info=new ProcessStartInfo(exe,"../"+Path.GetFileName(Packages.Model(p).Location)+" "+backend.Id){
+        bool giga=backend==Packages.Ort;
+        string file=giga?"GigaEngine.exe":"VoiceEngine.exe";
+        string exe=Path.Combine(backend.Location,file);
+        var source=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,file);
+        if(!File.Exists(exe) || File.GetLastWriteTimeUtc(exe)!=File.GetLastWriteTimeUtc(source) ||
+           new FileInfo(exe).Length!=new FileInfo(source).Length)
+            File.Copy(source,exe,true);
+        string deviceName=backend==Packages.Cuda?"cuda":"cpu";
+        var info=new ProcessStartInfo(exe,"../"+Path.GetFileName(Packages.Model(p).Location)+" "+deviceName){
             WorkingDirectory=backend.Location,UseShellExecute=false,CreateNoWindow=true,
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true
         };
@@ -65,35 +84,109 @@ internal static class Engine
         process.BeginErrorReadLine();
         writer=new BinaryWriter(process.StandardInput.BaseStream);
         reader=new BinaryReader(process.StandardOutput.BaseStream);
-        if(Read()!=backend.Id)throw new IOException("Не удалось загрузить модель.");
+        try
+        {
+            if(Read()!=deviceName)throw new IOException("Движок не подтвердил запуск.");
+        }
+        catch(EndOfStreamException)
+        {
+            int code=process.WaitForExit(1000)?process.ExitCode:-1;
+            throw new IOException(code==3?"CUDA не видит видеокарту. Выберите CPU или обновите драйвер.":
+                code==4?"Не удалось открыть модель. Проверьте свободную память и файлы модели.":
+                $"Движок {deviceName} прервал запуск (код {code}).");
+        }
         gpu=backend==Packages.Cuda;
     }
     static void Start(Profile p)
     {
         if(closed)throw new OperationCanceledException();
-        string id=p.model+":"+p.acceleration+":"+Packages.UseGpu(p);
-        if(active==id && process!=null && !process.HasExited)return;
+        var model=Packages.Model(p);
+        bool requested=Packages.UseGpu(p);
+        bool reuse=active==p.model && process!=null && !process.HasExited;
+        var free=requested?Packages.GpuReading("memory.free"):0;
+        bool enough=!requested || free>=(reuse && gpu?1024:model.GpuBudget);
+        if(!enough && p.acceleration=="cuda")
+        {
+            Stop();
+            throw new IOException(free==0?"Не удалось проверить VRAM. Выберите «Автоматически».":$"Свободно {free} МБ VRAM. Выберите CPU или освободите видеопамять.");
+        }
+        bool useGpu=requested && enough;
+        previewSamples=useGpu && Packages.GpuReading("utilization.gpu")>=75?64000:25600;
+        if(reuse && gpu==useGpu)return;
         Stop();
-        Status="Загрузка "+Packages.Model(p).Title+"…";
+        Status="Загрузка "+model.Title+"…";
         try
         {
-            try {Launch(p,Packages.UseGpu(p)?Packages.Cuda:Packages.Cpu);}
-            catch when (p.acceleration=="auto" && Packages.UseGpu(p)){Stop();Launch(p,Packages.Cpu);}
-            active=id;
-            Status=Packages.Model(p).Title+" · "+(gpu?"NVIDIA CUDA":"CPU");
+            try {Launch(p,model==Packages.Giga?Packages.Ort:useGpu?Packages.Cuda:Packages.Cpu);}
+            catch when (p.acceleration=="auto" && useGpu){Stop();Launch(p,Packages.Cpu);}
+            active=p.model;
+            Device=gpu?"GPU":requested?"CPU · резерв":"CPU";
+            Status=model.Title+" · "+Device;
         }
         catch(Exception e)
         {
             Stop();
-            throw new IOException("Ошибка движка. Проверьте драйвер, Visual C++ x64 и модель.",e);
+            Status=e is IOException?e.Message:"Не удалось запустить "+model.Title+": "+e.Message;
+            throw new IOException(Status,e);
         }
     }
     static string Decode(byte[] data,int length,string draft)
     {
         var prompt=Encoding.UTF8.GetBytes(lexicon.Prompt(draft));
-        writer.Write(length/2);writer.Write(data,0,length);
-        writer.Write(prompt.Length);writer.Write(prompt);writer.Flush();
-        return Clean(Read().Trim());
+        string Pass(bool full)
+        {
+            writer.Write(length/2 | (full?int.MinValue:0));writer.Write(data,0,length);
+            writer.Write(prompt.Length);writer.Write(prompt);writer.Flush();
+            return Clean(Read().Trim());
+        }
+        var first=Pass(false);
+        if(gpu || active==Packages.Giga.Id || active.StartsWith("parakeet") || !HasLoop(first))return first;
+        return Choose(first,Pass(true));
+    }
+    static string[] Words(string text)=>Regex.Matches(text.ToLowerInvariant().Replace('ё','е'),@"[\p{L}\d]+")
+        .Cast<Match>().Select(m=>m.Value).ToArray();
+    internal static bool HasLoop(string text)
+    {
+        var w=Words(text);
+        for(int i=0;i<w.Length;i++)
+            for(int n=1;n<=Math.Min(40,(w.Length-i)/2);n++)
+            {
+                if(w[i]!=w[i+n])continue;
+                int j=1;
+                while(j<n && w[i+j]==w[i+j+n])j++;
+                if(j==n)return true;
+            }
+        return false;
+    }
+    internal static string Choose(string first,string full)
+    {
+        // Keep intentional repetitions if confirmed; never drop unrelated words on a retry.
+        var a=Words(first);
+        var b=Words(full);
+        if(b.Length==0 || b.Length>=a.Length || a.Except(b).Any())return first;
+        int j=0;
+        foreach(var word in a)if(j<b.Length && word==b[j])j++;
+        return j==b.Length?full:first;
+    }
+    internal static string AfterPhrase(string before,string combined)
+    {
+        var a=Words(before);
+        var b=Words(combined);
+        if(a.Length==0 || b.Length<=a.Length || !a.SequenceEqual(b.Take(a.Length)))return null;
+        int pos=Regex.Matches(combined,@"[\p{L}\d]+")[a.Length].Index;
+        return combined.Substring(pos);
+    }
+
+    static int QuietCut(byte[] pcm,int size)
+    {
+        int best=size,lowest=int.MaxValue;
+        for(int i=size-64000;i<=size-3200;i+=640)
+        {
+            int energy=0;
+            for(int j=i;j<i+3200;j+=2)energy+=Math.Abs((int)BitConverter.ToInt16(pcm,j));
+            if(energy<=lowest){best=i+1600;lowest=energy;}
+        }
+        return best;
     }
     internal static string Clean(string text)
     {
@@ -136,10 +229,11 @@ internal static class Engine
     {
         Start(p);
         lexicon=new Lexicon(p.dictionary,p.topics);
-        bool live=p.protocol=="ws";
+        bool live=p.protocol=="ws",fast=gpu || Packages.Model(p)==Packages.Giga || p.model.StartsWith("parakeet");
         var pcm=new byte[32000*20];
         int length=0,quiet=0,voiced=0,next=32000;
         string transcript="",sent="",previous="",lastPhrase="";
+        byte[] context=null;
         void Emit(string suffix)
         {
             if(suffix.Length==0)return;
@@ -147,16 +241,42 @@ internal static class Engine
             transcript+=suffix;
             if(live)publish(suffix,false,null);
         }
-        void Finish()
+        void Finish(bool split=false)
         {
+            int cut=split?QuietCut(pcm,length):length;
             if(voiced>=4)
             {
-                var text=Decode(pcm,length,previous==""?lastPhrase:previous);
+                var draft=previous==""?lastPhrase:previous;
+                string text=null;
+                if(context!=null && context.Length+cut<=16*32000)
+                {
+                    var joined=new byte[context.Length+cut];
+                    Buffer.BlockCopy(context,0,joined,0,context.Length);
+                    Buffer.BlockCopy(pcm,0,joined,context.Length,cut);
+                    text=AfterPhrase(lastPhrase,Decode(joined,joined.Length,draft));
+                }
+                if(text==null)text=Decode(pcm,cut,draft);
                 lastPhrase=text;
+                context=fast && text!=""?new byte[cut]:null;
+                if(context!=null)Buffer.BlockCopy(pcm,0,context,0,cut);
                 cancel.ThrowIfCancellationRequested();
                 Emit(Remaining(sent,text));
             }
-            length=quiet=voiced=0;next=32000;sent=previous="";
+            else context=null;
+            length-=cut;
+            quiet=voiced=0;
+            if(length>0)
+            {
+                Buffer.BlockCopy(pcm,cut,pcm,0,length);
+                for(int pos=0;pos<length;pos+=640)Measure(pcm,pos,Math.Min(640,length-pos));
+            }
+            next=32000;sent=previous="";
+        }
+        void Measure(byte[] data,int offset,int n)
+        {
+            long energy=0;
+            for(int i=offset;i<offset+n-1;i+=2){int sample=BitConverter.ToInt16(data,i);energy+=sample*sample;}
+            if(energy>150L*150*n/2){voiced++;quiet=0;}else quiet++;
         }
         foreach(var data in queue.GetConsumingEnumerable(cancel))
         {
@@ -165,13 +285,12 @@ internal static class Engine
                 int n=Math.Min(640,data.Length-offset);
                 if(length+n>pcm.Length)Finish();
                 Buffer.BlockCopy(data,offset,pcm,length,n);length+=n;
-                long energy=0;
-                for(int i=offset;i<offset+n-1;i+=2){int sample=BitConverter.ToInt16(data,i);energy+=sample*sample;}
-                if(energy>150L*150*n/2){voiced++;quiet=0;}else quiet++;
+                Measure(data,offset,n);
                 // In both modes decode finished phrases while the microphone keeps recording.
-                if((quiet>=20 && length>=64000) || (length>=32000*7 && quiet>=6) || length>=32000*12){Finish();continue;}
-                if(!live || !gpu || length<next || quiet>=8 || voiced<5 || queue.Count>0 || queue.IsAddingCompleted)continue;
-                next=length+25600;
+                if(quiet>=20 && length>=64000){Finish();continue;}
+                if(length>=32000*12){Finish(true);continue;}
+                if(!live || !fast || length<next || length>32000*10 || quiet>=8 || voiced<5 || queue.Count>0 || queue.IsAddingCompleted)continue;
+                next=length+previewSamples;
                 var current=Decode(pcm,length,previous==""?lastPhrase:previous);
                 cancel.ThrowIfCancellationRequested();
                 string prefix=Stable(previous,current);
@@ -198,7 +317,16 @@ internal static class Engine
         {
             await turn.ConfigureAwait(false);
             cancel.ThrowIfCancellationRequested();
-            lock(gate)Consume(p,queue,publish,cancel);
+            lock(gate)
+            {
+                idle.Reset();
+                try {Consume(p,queue,publish,cancel);}
+                finally
+                {
+                    idle.Restart();
+                    release.Change(IdleSeconds*1000+100,Timeout.Infinite);
+                }
+            }
         }
         catch(EndOfStreamException)
         {

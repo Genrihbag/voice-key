@@ -7,6 +7,14 @@ using System.Text;
 
 internal static class Probe
 {
+    sealed class Pause : IProgress<string>
+    {
+        public readonly CancellationTokenSource Source=new CancellationTokenSource();
+        public void Report(string value)
+        {
+            if(value.Contains("%") && !value.Contains("100%"))Source.Cancel();
+        }
+    }
     public static int Run(string[] args)
     {
         try
@@ -18,9 +26,28 @@ internal static class Probe
             if(Engine.Stable("два слова","два слова позже")!="два" ||
                Engine.Remaining("Проверь код","Проверь код. Дальше.")!=". Дальше.")
                 throw new Exception("Prefix check");
+            if(!Engine.HasLoop("Проверка связи. Проверка связи.") ||
+                !Engine.HasLoop("Приём — прием, приём.") || Engine.HasLoop("Приём. Проверяю звук.") ||
+                Engine.Choose("Приём, приём, приём.","Приём, приём.")!="Приём, приём." ||
+                Engine.Choose("Готово. Дальше.","Готово.")!="Готово. Дальше." ||
+                Engine.Choose("Да, да.","")!="Да, да.")throw new Exception("Repeat recovery");
             if(args.Length<2){NativePanel.Check();return 0;}
             Packages.Root=Path.GetFullPath(args[1]);
             Directory.CreateDirectory(Packages.Root);
+            if(args[2]=="pause")
+            {
+                var test=new Pause();
+                try {Packages.Cpu.Install(test,test.Source.Token).GetAwaiter().GetResult();}
+                catch(OperationCanceledException) when(test.Source.IsCancellationRequested){}
+                var part=new FileInfo(Packages.Cpu.Location+".part");
+                if(!test.Source.IsCancellationRequested || !part.Exists || part.Length==0 || part.Length>=Packages.Cpu.Size)
+                    throw new Exception("No partial data");
+                Console.WriteLine("Paused at "+part.Length+" bytes");
+                Packages.Cpu.Install(new Progress<string>(),CancellationToken.None).GetAwaiter().GetResult();
+                if(!Packages.Cpu.Installed || File.Exists(part.FullName))throw new Exception("Resume failed");
+                Console.WriteLine("Resume with SHA-256 OK");
+                return 0;
+            }
             if(args[2]=="updates")
             {
                 var releases=NativePanel.GetReleases(CancellationToken.None).GetAwaiter().GetResult();
@@ -54,24 +81,29 @@ internal static class Probe
             }
             Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
             bool finalOnly=Array.IndexOf(args,"final")>=0;
-            var profile=new Profile {model="large-v3-turbo",acceleration=args[2],protocol=finalOnly?"http":"ws"};
+            var profile=new Profile {model=args.Length>6?args[6]:"large-v3-turbo",acceleration=args[2],protocol=finalOnly?"http":"ws"};
             var model=Packages.Model(profile);
-            if(!model.Installed)
+            if(!model.Installed && profile.model=="large-v3-turbo")
             {
                 var part=model.Location+".part";
                 File.Copy("ggml-large-v3-turbo.bin",part,true);
                 model.VerifyAndInstall(part,CancellationToken.None);
             }
-            foreach(var pkg in new[]{Packages.Cpu,Packages.Cuda})
-                if(!pkg.Installed)pkg.VerifyAndInstall(pkg.Id+".zip",CancellationToken.None);
+            if(model==Packages.Giga)
+            {
+                if(!Packages.Ort.Installed)Packages.Ort.VerifyAndInstall(Path.Combine(Packages.Root,"ort.zip"),CancellationToken.None);
+            }
+            else foreach(var pkg in new[]{Packages.Cpu,Packages.Cuda})
+                if(!pkg.Installed || (model.Id.StartsWith("parakeet") && !File.Exists(Path.Combine(pkg.Location,"parakeet.dll"))))
+                    pkg.VerifyAndInstall(pkg.Id+".zip",CancellationToken.None);
+            if(!Packages.Ready(profile))throw new IOException("Model unavailable");
             using var stop=new ManualResetEvent(false);
             var pcm=File.ReadAllBytes(args[3]);
             if(BitConverter.ToInt32(pcm,24)!=16000 || BitConverter.ToInt16(pcm,34)!=16 ||
                BitConverter.ToInt16(pcm,22)!=1 || BitConverter.ToInt32(pcm,36)!=0x61746164)throw new IOException("PCM16 WAV expected");
             var clock=Stopwatch.StartNew();
             Engine.Prepare(profile);
-            if(!SpinWait.SpinUntil(()=>Engine.Status.Contains(" · "),60000))throw new Exception(Engine.Status);
-            Console.WriteLine(Engine.Status+" ready "+clock.ElapsedMilliseconds);
+            if(Engine.Device!="")throw new Exception("Worker started before dictation");
             string sent="";
             long release=0;
             bool done=false;
@@ -92,14 +124,16 @@ internal static class Probe
                     sent+=value;Console.WriteLine("delta "+clock.ElapsedMilliseconds+" ms · "+value.Length);
                 }
             },CancellationToken.None)).GetAwaiter().GetResult();
-            Console.WriteLine("stop "+(clock.ElapsedMilliseconds-release)+" ms, chars "+sent.Length);
+            Console.WriteLine(Engine.Status+" · stop "+(clock.ElapsedMilliseconds-release)+" ms, chars "+sent.Length);
             if(!done || sent.Length==0 || release==0)throw new Exception("Empty result or recording not stopped");
             if(args.Length>4 && args[4]=="synthetic")
             {
                 string expected="Проверь, пожалуйста, сколько свободного места осталось на сервере. А потом открой настройки проекта.";
                 Console.WriteLine(sent);
-                if(sent!=expected)throw new Exception("Transcript differs");
+                string Normalize(string s)=>System.Text.RegularExpressions.Regex.Replace(s.ToLowerInvariant(),@"[^\p{L}]","");
+                if(Normalize(sent)!=Normalize(expected))throw new Exception("Transcript differs");
             }
+            if(Array.IndexOf(args,"idle")>=0 && !SpinWait.SpinUntil(()=>Engine.Device=="",35000))throw new Exception("Idle worker not released");
             return 0;
         }
         finally {Engine.Close();}

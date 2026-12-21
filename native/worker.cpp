@@ -66,13 +66,16 @@ int main(int argc, char **argv) {
     p.language="ru";
     p.n_threads=std::clamp((int)std::thread::hardware_concurrency()/2,1,6);
     p.no_context=true;
-    p.single_segment=true;
-    p.no_timestamps=true;
+    p.single_segment=false;
+    p.no_timestamps=false;
     p.print_progress=p.print_realtime=p.print_special=p.print_timestamps=false;
     p.temperature_inc=0;
     if (!reply(gpu?"cuda":"cpu")) return 5;
     uint32_t n=0;
-    while (fread(&n,4,1,stdin)==1 && n>0 && n<=16000*30) {
+    while (fread(&n,4,1,stdin)==1) {
+        const bool full_window=(n & 0x80000000u)!=0;
+        n &= 0x7fffffffu;
+        if(n==0 || n>16000*30)break;
         std::vector<int16_t> pcm(n);
         if (fread(pcm.data(),2,n,stdin)!=n) break;
         uint32_t size=0;
@@ -82,13 +85,13 @@ int main(int argc, char **argv) {
         p.initial_prompt=prompt.empty()?nullptr:prompt.c_str();
         std::vector<float> audio(std::max(n,16000u),0);
         for (size_t i=0;i<n;++i) audio[i]=pcm[i]/32768.f;
-        p.audio_ctx=std::clamp((int)(n/320)+300,512,1500);
         std::string result;
         if (is_parakeet) {
             if (p_parakeet_full(parakeet,pp,audio.data(),(int)n)!=0) return 6;
             for (int i=0;i<p_parakeet_full_n_segments(parakeet);i++)
                 result+=p_parakeet_full_get_segment_text(parakeet,i);
         } else {
+            p.audio_ctx=gpu||full_window?0:std::clamp((int)(n/320)+300,512,1500);
             if (whisper_full(ctx,p,audio.data(),(int)audio.size())!=0) return 6;
             for(int i=0;i<whisper_full_n_segments(ctx);i++)
                 if(whisper_full_get_segment_no_speech_prob(ctx,i)<0.8f)

@@ -8,7 +8,7 @@
 *.lib
 *.exp
 *.wav
-!start.wav
+!bubble.wav
 *.mp3
 *.token
 *.log

@@ -13,3 +13,8 @@ Third-party materials are not relicensed:
   These adaptations remain available under CC BY-SA 4.0.
 * Downloaded model weights, binary runtimes and their dependencies are separate
   products governed by the respective upstream licenses and distribution terms.
+* Optional GigaAM v4 CTC INT8 ONNX model package: ai-babai/gigaam-v4-onnx,
+  release v0.3.1, https://huggingface.co/ai-babai/gigaam-v4-onnx/tree/v0.3.1/ctc-e2e;
+  package/model terms are provided by that upstream project and remain separate.
+* ONNX Runtime: Copyright (c) Microsoft Corporation, MIT License,
+  https://github.com/microsoft/onnxruntime/blob/v1.23.2/LICENSE.

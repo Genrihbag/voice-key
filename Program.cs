@@ -70,9 +70,7 @@ internal sealed class VoiceKey : ApplicationContext
 
     readonly List<Job> jobs=new List<Job>();
     readonly SemaphoreSlim microphone=new SemaphoreSlim(1);
-#if NATIVE
-    readonly BusyCursor busy=new BusyCursor();
-#else
+#if !NATIVE
     readonly Indicator indicator=new Indicator();
 #endif
     readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer {Interval=400};
@@ -171,10 +169,6 @@ internal sealed class VoiceKey : ApplicationContext
     void Refresh()
     {
         hotkey.Active=jobs.Any(j=>!j.done && !j.cancel.IsCancellationRequested);
-#if NATIVE
-        busy.Set(settings.busyCursor && !quitting && !hotkey.Paused && current==null &&
-            jobs.Any(j=>!j.cancel.IsCancellationRequested && (!j.done || j.inserting)));
-#endif
         foreach(var job in jobs)
         {
             if(job.manual)continue;
@@ -357,7 +351,6 @@ internal sealed class VoiceKey : ApplicationContext
     protected override void ExitThreadCore()
     {
 #if NATIVE
-        busy.Dispose();
         Engine.Close();
 #endif
 #if !NATIVE
