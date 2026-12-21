@@ -62,7 +62,7 @@ internal static class Speech
         using var buffer = new MemoryStream();
         buffer.Position=44;
         record(bytes=>{
-            if(buffer.Length+bytes.Length>8000000) throw new InvalidOperationException("Слишком длинная запись для HTTP. Используй потоковый режим.");
+            if(buffer.Length+bytes.Length>8000000) throw new InvalidOperationException("Запись превысила лимит 8 МБ. Разделите диктовку на части.");
             buffer.Write(bytes,0,bytes.Length);
         });
         token.ThrowIfCancellationRequested();
@@ -76,6 +76,10 @@ internal static class Speech
         writer.Write(Encoding.ASCII.GetBytes("WAVEfmt ")); writer.Write(16); writer.Write((short)1);
         writer.Write((short)1); writer.Write(16000); writer.Write(32000); writer.Write((short)2);
         writer.Write((short)16); writer.Write(Encoding.ASCII.GetBytes("data")); writer.Write(size);
+#if NATIVE
+        if(Providers.Supported(profile.url))
+            return await Providers.Transcribe(profile,buffer.ToArray(),token);
+#endif
         using var client=profile.Client(120);
         using var body=new MultipartFormDataContent();
         body.Add(new StringContent(profile.model),"model");
@@ -124,7 +128,6 @@ internal static class Speech
         try
         {
             await turn;
-            token.ThrowIfCancellationRequested();
             token.ThrowIfCancellationRequested();
             timeout.CancelAfter(6000);
             await ws.ConnectAsync(uri,token);

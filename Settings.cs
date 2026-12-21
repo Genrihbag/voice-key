@@ -14,6 +14,7 @@ internal sealed class Profile
 #if NATIVE
     public const string Local = "native";
     public string acceleration {get;set;}="auto";
+    public int budget {get;set;}=1;
     public string dictionary {get;set;}="";
     public int[] topics {get;set;}=Array.Empty<int>();
 #else
@@ -52,7 +53,7 @@ internal sealed class Profile
 #endif
         if (!Uri.TryCreate(url,UriKind.Absolute,out var address) || address.UserInfo!="" ||
             address.Query!="" || address.Fragment!="" || (address.Scheme!="http" && address.Scheme!="https"))
-            throw new ArgumentException("Укажи базовый адрес API, например "+Local);
+            throw new ArgumentException("Укажите базовый адрес API, включая /v1.");
         if (address.Scheme=="http" && !address.IsLoopback)
         {
             if (!IPAddress.TryParse(address.Host,out var ip)) throw new ArgumentException("Для внешнего API нужен HTTPS.");

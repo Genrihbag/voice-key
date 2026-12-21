@@ -101,6 +101,7 @@ internal sealed partial class NativePanel
             list.AddHandler(Button.ClickEvent,new RoutedEventHandler(TileClick));
         }
         Input("Search").TextChanged+=(s,e)=>FilterTopics();
+        Input("Search").IsKeyboardFocusWithinChanged+=(s,e)=>Placeholder();
         Get<Button>("CudaButton").Click+=(s,e)=>Transfer(VisibleTile(new Tile{Model=Packages.Cuda,Title="Ускорение NVIDIA"}));
     }
 
@@ -166,10 +167,15 @@ internal sealed partial class NativePanel
             })).OrderByDescending(t=>t.Active).ThenByDescending(t=>t.Installed).ToArray();
         FilterTopics();
     }
+    void Placeholder()
+    {
+        var box=Input("Search");
+        Get<TextBlock>("Placeholder").Visibility=!box.IsKeyboardFocusWithin && box.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
+    }
     void FilterTopics()
     {
         string search=Input("Search").Text.Trim().ToLowerInvariant();
-        Get<TextBlock>("Placeholder").Visibility=search.Length==0?Visibility.Visible:Visibility.Collapsed;
+        Placeholder();
         if(search.Length>=5)search=Regex.Replace(search,@"(ия|ика|ура|ина|ая|ство|о|а)$","");
         var rows=topics.Where(t=>t.Title.IndexOf(search,StringComparison.OrdinalIgnoreCase)>=0 ||
             (search=="прав" && t.Topic==769013) || (search=="ит" && t.Topic==Lexicon.Tech)).ToArray();
@@ -188,7 +194,7 @@ internal sealed partial class NativePanel
             try
             {
                 if(m==null)Lexicon.Remove(tile.Topic);
-                else if(read().profiles["Локально"].model!=m.Id || read().current=="API")File.Delete(m.Location);
+                else if(read().profiles["Локально"].model!=m.Id || read().current!="Локально")File.Delete(m.Location);
                 else {Label("Feedback","Сначала включите другую модель.");return;}
                 Refresh();
             }
@@ -251,6 +257,7 @@ internal sealed partial class NativePanel
             {
                 next.current="Локально";
                 p.model=m.Id;
+                p.budget=Combo("Limits").SelectedIndex;
                 p.acceleration=backends[Math.Max(0,Combo("Backend").SelectedIndex)];
                 if(p.acceleration=="cuda" && !Packages.Cuda.Installed)p.acceleration="auto";
             }

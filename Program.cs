@@ -45,6 +45,9 @@ internal sealed class VoiceKey : ApplicationContext
     readonly NotifyIcon tray=new NotifyIcon();
     readonly SoundPlayer signal=new SoundPlayer(typeof(VoiceKey).Assembly.GetManifestResourceStream("bubble.wav"));
 #if NATIVE
+    const string ShowEvent=@"Local\VoiceKey-Show";
+    readonly EventWaitHandle showEvent=new EventWaitHandle(false,EventResetMode.AutoReset,ShowEvent);
+    readonly RegisteredWaitHandle showListener;
     readonly NativePanel panel;
 #else
     readonly WebPanel panel;
@@ -144,8 +147,18 @@ internal sealed class VoiceKey : ApplicationContext
         tray.Visible=true;
 #if NATIVE
         Engine.Prepare(settings.Active());
-#endif
+        showListener=ThreadPool.RegisterWaitForSingleObject(showEvent,(s,t)=>{
+            try {ui.BeginInvoke(new Action(Open));}catch(InvalidOperationException){}
+        },null,Timeout.Infinite,false);
+        panel.CanUpdate=()=>!quitting && !hotkey.Down && jobs.Count==0 && !delivering;
+        panel.ExitForUpdate=()=>{
+            quitting=true;
+            ui.BeginInvoke(new Action(ExitThread));
+        };
+        ui.BeginInvoke(new Action(Open));
+#else
         if(!File.Exists(Path.Combine(Settings.Folder,"settings.json"))) ui.BeginInvoke(new Action(Open));
+#endif
     }
 
     void Open()
@@ -351,6 +364,8 @@ internal sealed class VoiceKey : ApplicationContext
     protected override void ExitThreadCore()
     {
 #if NATIVE
+        showListener.Unregister(null);
+        showEvent.Dispose();
         Engine.Close();
 #endif
 #if !NATIVE
@@ -369,7 +384,18 @@ internal sealed class VoiceKey : ApplicationContext
         {
             if(args.Length>0 && args[0]=="--check")return Probe.Run(args);
             using var mutex=new Mutex(true,@"Local\VoiceKey-Dictation",out bool first);
-            if(!first){MessageBox.Show("VoiceKey уже работает. Нажми на значок волны в трее.");return 0;}
+            if(!first)
+            {
+#if NATIVE
+                if(EventWaitHandle.TryOpenExisting(ShowEvent,out var existing))
+                {
+                    using(existing)existing.Set();
+                    return 0;
+                }
+#endif
+                MessageBox.Show("VoiceKey уже работает. Нажми на значок волны в трее.");
+                return 0;
+            }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new VoiceKey());

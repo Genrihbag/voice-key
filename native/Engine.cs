@@ -16,6 +16,7 @@ internal static class Engine
     static BinaryReader reader;
     static BinaryWriter writer;
     static string active;
+    static int budget;
     static bool gpu;
     static volatile bool closed;
     static int previewSamples;
@@ -35,7 +36,7 @@ internal static class Engine
             lock(gate)
             {
                 if(closed)return;
-                if(active!=null && (p.url!=Profile.Local || active!=p.model || Packages.UseGpu(p)!=gpu))Stop();
+                if(active!=null && (p.url!=Profile.Local || active!=p.model || Packages.UseGpu(p)!=gpu || budget!=p.budget))Stop();
             }
         });
     }
@@ -80,6 +81,7 @@ internal static class Engine
             WorkingDirectory=backend.Location,UseShellExecute=false,CreateNoWindow=true,
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true
         };
+        info.EnvironmentVariables["VOICEKEY_BUDGET"]=p.budget.ToString();
         process=Process.Start(info);
         process.BeginErrorReadLine();
         writer=new BinaryWriter(process.StandardInput.BaseStream);
@@ -92,7 +94,8 @@ internal static class Engine
         {
             int code=process.WaitForExit(1000)?process.ExitCode:-1;
             throw new IOException(code==3?"CUDA не видит видеокарту. Выберите CPU или обновите драйвер.":
-                code==4?"Не удалось открыть модель. Проверьте свободную память и файлы модели.":
+                code==4?"Не удалось открыть модель. Проверьте лимит памяти и файлы модели.":
+                code==7?"Windows не разрешила задать лимиты. Запустите VoiceKey вне песочницы.":
                 $"Движок {deviceName} прервал запуск (код {code}).");
         }
         gpu=backend==Packages.Cuda;
@@ -112,7 +115,7 @@ internal static class Engine
         }
         bool useGpu=requested && enough;
         previewSamples=useGpu && Packages.GpuReading("utilization.gpu")>=75?64000:25600;
-        if(reuse && gpu==useGpu)return;
+        if(reuse && gpu==useGpu && budget==p.budget)return;
         Stop();
         Status="Загрузка "+model.Title+"…";
         try
@@ -120,6 +123,7 @@ internal static class Engine
             try {Launch(p,model==Packages.Giga?Packages.Ort:useGpu?Packages.Cuda:Packages.Cpu);}
             catch when (p.acceleration=="auto" && useGpu){Stop();Launch(p,Packages.Cpu);}
             active=p.model;
+            budget=p.budget;
             Device=gpu?"GPU":requested?"CPU · резерв":"CPU";
             Status=model.Title+" · "+Device;
         }

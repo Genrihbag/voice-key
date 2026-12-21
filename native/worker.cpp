@@ -2,6 +2,7 @@
 #include "parakeet.h"
 #define NOMINMAX
 #include <windows.h>
+#include "limits.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <cstdint>
@@ -20,6 +21,7 @@ static bool reply(const std::string &text) {
 
 int main(int argc, char **argv) {
     if (argc != 3) return 2;
+    if(!apply_limits())return 7;
     _setmode(_fileno(stdin),_O_BINARY);
     _setmode(_fileno(stdout),_O_BINARY);
     ggml_backend_load_all();

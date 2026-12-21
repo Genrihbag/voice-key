@@ -14,11 +14,11 @@ OutFile "${SETUP_OUT}"
 InstallDir "$LOCALAPPDATA\Programs\VoiceKey"
 InstallDirRegKey HKCU "${UNKEY}" "InstallLocation"
 SetCompressor /SOLID lzma
-BrandingText "VoiceKey · 0.1.2"
-VIProductVersion "0.1.2.0"
+BrandingText "VoiceKey · 0.1.3"
+VIProductVersion "0.1.3.0"
 VIAddVersionKey "ProductName" "VoiceKey"
 VIAddVersionKey "FileDescription" "VoiceKey Setup"
-VIAddVersionKey "FileVersion" "0.1.2"
+VIAddVersionKey "FileVersion" "0.1.3"
 VIAddVersionKey "LegalCopyright" "VoiceKey"
 !define MUI_WELCOMEPAGE_TITLE "Установка VoiceKey"
 !define MUI_WELCOMEPAGE_TEXT "Голосовой ввод для Windows x64.$\r$\n$\r$\nВыберите модель при первом запуске. VoiceKey загрузит движок с GitHub и модель с Hugging Face. После загрузки для локальной диктовки интернет не нужен."
@@ -29,9 +29,22 @@ VIAddVersionKey "LegalCopyright" "VoiceKey"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Russian"
+Var UpdatePid
 
 Function .onInit
   ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATEPID=" $UpdatePid
+  ${If} $UpdatePid != ""
+    System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i $UpdatePid) p.r1'
+    ${If} $1 != 0
+      System::Call 'kernel32::WaitForSingleObject(p r1, i 30000) i.r2'
+      System::Call 'kernel32::CloseHandle(p r1)'
+      ${If} $2 != 0
+        Abort
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
   ClearErrors
   ${GetOptions} $0 "/EXTRACT" $1
   IfErrors regular
@@ -87,11 +100,14 @@ Section
   SetRegView 64
   WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "VoiceKey"
-  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "0.1.2"
+  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "0.1.3"
   WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\VoiceKey.exe"
   WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNKEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNKEY}" "NoRepair" 1
+  ${If} $UpdatePid != ""
+    Exec '"$INSTDIR\VoiceKey.exe"'
+  ${EndIf}
   done:
 SectionEnd
 

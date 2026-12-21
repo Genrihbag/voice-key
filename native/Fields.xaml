@@ -61,7 +61,6 @@
                     <Path Data="M0,0 L5,5 10,0" Stroke="#47617E" StrokeThickness="1.6" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                   </Border>
                   <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Shell" Property="Background" Value="#EAF1FD"/></Trigger>
                     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Shell" Property="BorderBrush" Value="#236ED8"/></Trigger>
                   </ControlTemplate.Triggers>
                 </ControlTemplate>

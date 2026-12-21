@@ -96,21 +96,22 @@ internal sealed partial class NativePanel : IDisposable
         Combo("Output").SelectedIndex=Array.IndexOf(outputs,cfg.output);
         Combo("Mode").SelectedIndex=local.protocol=="ws"?0:1;
         Combo("Backend").SelectedIndex=Math.Max(0,Array.IndexOf(backends,local.acceleration));
+        Combo("Limits").SelectedIndex=local.budget>=0 && local.budget<=2?local.budget:1;
         Combo("GestureMode").SelectedIndex=cfg.hold?0:1;
         Switch("Sound").IsChecked=cfg.sounds;
         Input("Dictionary").Text=local.dictionary;
         InitCatalog();
         InitUpdates();
         Get<Button>("Import").Click+=(s,e)=>Import();
-        Switch("Remote").IsChecked=cfg.current=="API";
-        if(cfg.profiles.TryGetValue("API",out var api))
-        {
-            Input("Url").Text=api.url;
-            Input("RemoteModel").Text=api.model;
-        }
+        Switch("Remote").IsChecked=cfg.current!="Локально";
+        Combo("Provider").SelectedIndex=cfg.current=="OpenRouter"?0:cfg.current=="Hugging Face"?1:
+            cfg.profiles.ContainsKey("API")?2:0;
+        Combo("Provider").SelectionChanged+=(s,e)=>SelectProvider();
+        Get<Button>("RefreshCloud").Click+=(s,e)=>RefreshCloud();
+        SelectProvider();
         Get<Button>("Forget").Click+=(s,e)=>ForgetKey();
         Input("Url").TextChanged+=(s,e)=>KeyState();
-        Switch("Remote").Click+=(s,e)=>RemoteFields();
+        Switch("Remote").Click+=(s,e)=>{RemoteFields();if(Cloud && Combo("CloudModel").Items.Count==0)RefreshCloud();};
         KeyState();
         RemoteFields();
         Combo("Backend").SelectionChanged+=(s,e)=>Models();
@@ -131,11 +132,61 @@ internal sealed partial class NativePanel : IDisposable
         Label("Feedback","");
         Get<ScrollViewer>("Scroll").ScrollToTop();
     }
-    void RemoteFields()=>Get<StackPanel>("RemoteFields").Visibility=Switch("Remote").IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+    string ProviderId=>Combo("Provider").SelectedIndex==0?"OpenRouter":Combo("Provider").SelectedIndex==1?"Hugging Face":"API";
+    bool Cloud=>Switch("Remote").IsChecked==true && ProviderId!="API";
+    string ProviderUrl=>ProviderId=="OpenRouter"?Providers.OpenRouter:ProviderId=="Hugging Face"?Providers.HuggingFace:Input("Url").Text.Trim().TrimEnd('/');
+    int catalogRequest;
+    void RemoteFields()
+    {
+        Get<StackPanel>("RemoteFields").Visibility=Switch("Remote").IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+        Get<StackPanel>("CustomUrl").Visibility=Get<StackPanel>("ManualModel").Visibility=ProviderId=="API"?Visibility.Visible:Visibility.Collapsed;
+        Get<DockPanel>("CloudModels").Visibility=Get<TextBlock>("CloudNote").Visibility=Cloud?Visibility.Visible:Visibility.Collapsed;
+        Combo("Mode").Visibility=Cloud?Visibility.Collapsed:Visibility.Visible;
+        Label("ModeLabel",Cloud?"Final · после диктовки":"Вставка");
+    }
+    void SelectProvider()
+    {
+        catalogRequest++;
+        Get<Button>("RefreshCloud").IsEnabled=true;
+        Get<PasswordBox>("Password").Clear();
+        var cfg=read();
+        cfg.profiles.TryGetValue(ProviderId,out var p);
+        Input("Url").Text=ProviderId=="API"?p?.url??"":"";
+        Input("RemoteModel").Text=p?.model??"";
+        Combo("CloudModel").ItemsSource=p==null?Array.Empty<string>():new[]{p.model};
+        Combo("CloudModel").SelectedIndex=p==null?-1:0;
+        RemoteFields();KeyState();
+        Label("CloudNote","Текст после остановки записи.");
+        if(Cloud && window.IsVisible)RefreshCloud();
+    }
+    async void RefreshCloud()
+    {
+        if(!Cloud)return;
+        int request=++catalogRequest;
+        var button=Get<Button>("RefreshCloud");
+        button.IsEnabled=false;
+        Label("CloudNote","Получаю модели…");
+        try
+        {
+            var models=await Providers.Models(ProviderUrl,lifetime.Token);
+            if(request!=catalogRequest || closing)return;
+            if(models.Length==0)throw new IOException("Нет доступных моделей.");
+            var list=Combo("CloudModel");
+            string selected=list.SelectedItem as string;
+            list.ItemsSource=models;
+            list.SelectedItem=models.Contains(selected)?selected:models.FirstOrDefault(x=>x.EndsWith("/whisper-large-v3-turbo"))??models[0];
+            Label("CloudNote","Текст после остановки записи.");
+        }
+        catch(Exception e)
+        {
+            if(request==catalogRequest && !closing)Label("CloudNote",e is IOException?e.Message:"Не удалось загрузить список. Повторите позже.");
+        }
+        finally {if(request==catalogRequest)button.IsEnabled=true;}
+    }
     void KeyState()
     {
-        bool saved=read().profiles.TryGetValue("API",out var p) && !string.IsNullOrEmpty(p.secret) &&
-            p.url==Input("Url").Text.Trim().TrimEnd('/');
+        bool saved=read().profiles.TryGetValue(ProviderId,out var p) && !string.IsNullOrEmpty(p.secret) &&
+            p.url==ProviderUrl;
         Get<Button>("Forget").Visibility=saved?Visibility.Visible:Visibility.Collapsed;
         Label("KeyStatus",saved?"Ключ сохранён":"");
     }
@@ -146,8 +197,10 @@ internal sealed partial class NativePanel : IDisposable
         try
         {
             var next=Snapshot();
-            next.profiles["API"].secret="";
+            next.profiles[ProviderId].secret="";
+            if(Cloud && next.current==ProviderId)next.current="Локально";
             apply(next);
+            if(next.current=="Локально" && Cloud){Switch("Remote").IsChecked=false;RemoteFields();}
             Get<PasswordBox>("Password").Clear();
             KeyState();
             Label("Feedback","Ключ удалён");
@@ -176,7 +229,7 @@ internal sealed partial class NativePanel : IDisposable
         var p=read().Active();
         bool ready=Packages.Ready(p);
         Label("State",ready?status():"Нужна модель");
-        string title=p.url!=Profile.Local?p.model+" · API":!ready?"Скачайте модель":Engine.Status=="Ожидание"?
+        string title=p.url!=Profile.Local?read().current+" · "+p.model:!ready?"Скачайте модель":Engine.Status=="Ожидание"?
             Packages.Model(p).Title+" · "+(Packages.UseGpu(p)?"GPU":"CPU"):Engine.Status;
         Label("Engine",title);
         Label("DeviceStatus",title);
@@ -201,26 +254,29 @@ internal sealed partial class NativePanel : IDisposable
             };
             var local=next.Active();
             local.acceleration=backends[Combo("Backend").SelectedIndex];
+            local.budget=Combo("Limits").SelectedIndex;
             local.protocol=Combo("Mode").SelectedIndex==0?"ws":"http";
             local.model=cfg.profiles["Локально"].model;
             local.dictionary=Input("Dictionary").Text;
             local.topics=cfg.profiles["Локально"].topics;
             new Lexicon(local.dictionary,local.topics);
-            bool exists=cfg.profiles.TryGetValue("API",out var old);
+            foreach(var pair in cfg.profiles)
+                if(pair.Key!="Локально")next.profiles[pair.Key]=pair.Value;
+            bool exists=cfg.profiles.TryGetValue(ProviderId,out var old);
             if(Switch("Remote").IsChecked==true)
             {
-                var p=new Profile {url=Input("Url").Text.Trim(),model=Input("RemoteModel").Text.Trim(),protocol=local.protocol};
+                var p=new Profile {url=ProviderUrl,model=Cloud?(Combo("CloudModel").SelectedItem as string??""):Input("RemoteModel").Text.Trim(),protocol=Cloud?"http":local.protocol};
                 if(p.url==Profile.Local || p.model=="")throw new ArgumentException("Укажите адрес API и модель.");
                 p.Validate();
                 string key=Get<PasswordBox>("Password").Password.Trim();
                 if(key!="")p.SetKey(key);
                 else if(exists && old.url==p.url)p.secret=old.secret;
-                next.profiles["API"]=p;
-                next.current="API";
+                if(Cloud && p.secret=="")throw new ArgumentException("Введите API-ключ провайдера.");
+                next.profiles[ProviderId]=p;
+                next.current=ProviderId;
             }
             else
             {
-                if(exists)next.profiles["API"]=old;
                 if(Packages.Model(local)!=Packages.Giga && local.acceleration=="cuda" && (!Packages.Nvidia || !Packages.Cuda.Installed))
                 {Page("Models");throw new ArgumentException(Packages.Nvidia?"Скачайте ускорение NVIDIA.":"Видеокарта NVIDIA не обнаружена.");}
             }
@@ -291,7 +347,7 @@ internal sealed partial class NativePanel : IDisposable
     public static void Check()
     {
         var cfg=new Settings();
-        using var panel=new NativePanel(null,()=>cfg,_=>{},()=>"Проверка");
+        using var panel=new NativePanel(null,()=>cfg,next=>cfg=next,()=>"Проверка");
         panel.Create();
         using var ico=new System.Drawing.Icon(typeof(NativePanel).Assembly.GetManifestResourceStream("VoiceKey.ico"),16,16);
         using var tray=typeof(NativePanel).Assembly.GetManifestResourceStream("tray");
@@ -323,6 +379,22 @@ internal sealed partial class NativePanel : IDisposable
            panel.Get<ItemsControl>("TopicList").Items.Count!=1 || !panel.Combo("Backend").IsEnabled)
             throw new Exception("Download blocked settings or search");
         if(panel.Get<Button>("Forget").Visibility!=Visibility.Collapsed)throw new Exception("Missing API key should not offer deletion");
+        panel.Switch("Remote").IsChecked=true;
+        panel.Combo("Limits").SelectedIndex=0;
+        foreach(var url in new[]{Providers.OpenRouter,Providers.HuggingFace})
+        {
+            panel.Combo("Provider").SelectedIndex=url==Providers.OpenRouter?0:1;
+            panel.Combo("CloudModel").ItemsSource=new[]{"test/model"};
+            panel.Combo("CloudModel").SelectedIndex=0;
+            panel.Get<PasswordBox>("Password").Password="test-only";
+            panel.Save();
+            if(cfg.Active().url!=url || cfg.Active().protocol!="http" || cfg.Active().model!="test/model" ||
+               cfg.Active().Key()!="test-only")throw new Exception("Provider profile failed");
+        }
+        panel.Switch("Remote").IsChecked=false;
+        panel.Save();
+        if(cfg.Active().url!=Profile.Local || cfg.Active().budget!=0 || cfg.profiles.Count!=3)
+            throw new Exception("Local profile failed");
         Console.WriteLine("OK: six pages, model and dictionary catalogs");
     }
 }

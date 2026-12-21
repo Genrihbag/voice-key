@@ -45,7 +45,6 @@
                     </Grid>
                   </Border>
                   <ControlTemplate.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="HeaderSurface" Property="Background" Value="#F3F9F7"/></Trigger>
                     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="HeaderSurface" Property="BorderBrush" Value="#267F70"/></Trigger>
                     <Trigger Property="IsChecked" Value="True">
                       <Setter TargetName="Chevron" Property="Data" Value="M 0,4 L 4,0 L 8,4"/>
@@ -66,8 +65,19 @@
     </Setter>
   </Style>
   <DataTemplate x:Key="PackageTile">
-    <Border Background="White" BorderBrush="#DAE8E5" BorderThickness="1" CornerRadius="14"
-            Padding="14" Margin="0,0,0,10">
+     <Border BorderThickness="1" CornerRadius="14" Padding="14" Margin="0,0,0,10">
+      <Border.Style>
+        <Style TargetType="Border">
+          <Setter Property="Background" Value="White"/>
+          <Setter Property="BorderBrush" Value="#DAE8E5"/>
+          <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter Property="Background" Value="#F8FBFA"/>
+              <Setter Property="BorderBrush" Value="#BFD8D0"/>
+            </Trigger>
+          </Style.Triggers>
+        </Style>
+      </Border.Style>
       <StackPanel>
         <Expander Foreground="#182F3D" HorizontalContentAlignment="Stretch" Style="{StaticResource PackageExpander}">
           <Expander.Header>

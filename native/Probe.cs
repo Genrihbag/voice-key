@@ -38,6 +38,23 @@ internal static class Probe
             if(args.Length<2){NativePanel.Check();return 0;}
             Packages.Root=Path.GetFullPath(args[1]);
             Directory.CreateDirectory(Packages.Root);
+            if(args[2]=="providers")
+            {
+                foreach(string url in new[]{Providers.OpenRouter,Providers.HuggingFace})
+                {
+                    var models=Providers.Models(url,CancellationToken.None).GetAwaiter().GetResult();
+                    if(models.Length<1)throw new Exception("Empty model list");
+                    Console.WriteLine(url+" · "+models.Length+" · "+models[0]);
+                }
+                return 0;
+            }
+            if(args[2]=="resources")
+            {
+                var p=new Profile();
+                if(p.budget!=1)throw new Exception("Default budget changed");
+                Console.WriteLine("Default resource profile OK");
+                return 0;
+            }
             if(args[2]=="pause")
             {
                 var test=new Pause();
@@ -86,6 +103,7 @@ internal static class Probe
             Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
             bool finalOnly=Array.IndexOf(args,"final")>=0;
             var profile=new Profile {model=args.Length>6?args[6]:"large-v3-turbo",acceleration=args[2],protocol=finalOnly?"http":"ws"};
+            if(Array.IndexOf(args,"eco")>=0)profile.budget=0;
             var model=Packages.Model(profile);
             if(!model.Installed && profile.model=="large-v3-turbo")
             {

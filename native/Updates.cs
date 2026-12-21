@@ -13,10 +13,12 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Reflection;
 
-[assembly:AssemblyVersion("0.1.2.0")]
-[assembly:AssemblyFileVersion("0.1.2.0")]
+[assembly:AssemblyVersion("0.1.3.0")]
+[assembly:AssemblyFileVersion("0.1.3.0")]
 internal sealed partial class NativePanel
 {
+    public Func<bool> CanUpdate;
+    public Action ExitForUpdate;
     const string Repo="Genrihbag/voice-key";
     const string Releases="https://github.com/"+Repo+"/releases";
     static readonly Version currentVersion=new Version(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
@@ -91,6 +93,7 @@ internal sealed partial class NativePanel
     void InitUpdates()
     {
         Label("Version","VoiceKey "+currentVersion);
+        Label("SidebarVersion","v"+currentVersion);
         var check=Get<Button>("CheckUpdate");
         var fetch=Get<Button>("FetchUpdate");
         Release latest=null;
@@ -118,11 +121,29 @@ internal sealed partial class NativePanel
             check.IsEnabled=fetch.IsEnabled=false;
             try
             {
+                Label("UpdateStatus","Скачиваю обновление…");
                 var file=await DownloadUpdate(latest,new Progress<string>(v=>Label("UpdateStatus",v)),lifetime.Token);
-                Label("UpdateStatus","Загрузка завершена. Закройте VoiceKey в трее и запустите установщик.");
-                Process.Start("explorer.exe","/select,\""+file+"\"");
+                while(!CanUpdate() || transfers.Count!=0)
+                {
+                    Label("UpdateStatus","Ожидаю завершения диктовки и загрузок. Если остался текст, заберите его в трее.");
+                    await Task.Delay(500,lifetime.Token);
+                }
+                lifetime.Token.ThrowIfCancellationRequested();
+                using(var guard=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+                using(var hash=SHA256.Create())
+                {
+                    var digest="sha256:"+BitConverter.ToString(hash.ComputeHash(guard)).Replace("-","").ToLowerInvariant();
+                    if(!latest.assets.Any(a=>a.name=="VoiceKey-Setup.exe" && a.digest==digest))
+                        throw new InvalidDataException("Установщик изменён после скачивания.");
+                    var start=new ProcessStartInfo(file,"/S /UPDATEPID="+Process.GetCurrentProcess().Id){
+                        UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(file)
+                    };
+                    using var setup=Process.Start(start);
+                    if(setup==null)throw new IOException();
+                }
+                ExitForUpdate();
             }
-            catch(Exception ex){Label("UpdateStatus",ex is InvalidDataException?ex.Message:"Не удалось скачать обновление.");}
+            catch(Exception ex){Label("UpdateStatus",ex is InvalidDataException?ex.Message:"Не удалось обновить приложение. Откройте релиз на GitHub.");}
             finally {check.IsEnabled=fetch.IsEnabled=true;}
         };
     }

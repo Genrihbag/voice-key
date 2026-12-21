@@ -1,7 +1,7 @@
 param([switch]$Package)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
-if(!(Test-Path 'out/VoiceEngine.exe') -or (Get-Item worker.cpp).LastWriteTime -gt (Get-Item out/VoiceEngine.exe).LastWriteTime){
+if(!(Test-Path 'out/VoiceEngine.exe') -or (Get-Item worker.cpp,limits.hpp | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime -gt (Get-Item out/VoiceEngine.exe).LastWriteTime){
     & .\worker.cmd
     if($LASTEXITCODE){throw 'Worker build failed'}
 }
@@ -14,7 +14,7 @@ $assets='/resource:catalog.tsv,catalog.tsv','/resource:Tiles.xaml,tiles','/resou
 if($LASTEXITCODE){throw 'Client build failed'}
 $ort=if($env:ORT_ROOT){$env:ORT_ROOT}else{"$PSScriptRoot\sandbox\ort\onnxruntime-win-x64-1.23.2"}
 if(!(Test-Path (Join-Path $ort 'include\onnxruntime_cxx_api.h'))){throw "Set ORT_ROOT to the ONNX Runtime 1.23.2 SDK"}
-if(!(Test-Path 'out/GigaEngine.exe') -or (Get-Item giga.cpp).LastWriteTime -gt (Get-Item out/GigaEngine.exe).LastWriteTime){
+if(!(Test-Path 'out/GigaEngine.exe') -or (Get-Item giga.cpp,limits.hpp | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime -gt (Get-Item out/GigaEngine.exe).LastWriteTime){
     & .\giga.cmd
     if($LASTEXITCODE){throw 'Giga engine build failed'}
 }

@@ -1,4 +1,5 @@
 #include <onnxruntime_cxx_api.h>
+#include "limits.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -93,6 +94,7 @@ static std::string transcribe(Ort::Session &frontend, Ort::Session &asr,
 
 int wmain(int argc, wchar_t **argv) {
     if (argc != 3 || wcscmp(argv[2], L"cpu") != 0) return 2;
+    if(!apply_limits())return 7;
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
     bool initialized = false;
