@@ -192,7 +192,7 @@
             </StackPanel></Border>
             <Border Style="{StaticResource Card}"><StackPanel>
               <TextBlock Text="История версий" FontWeight="SemiBold"/>
-              <TextBlock Name="History" Margin="0,8" Text="0.1.1 · Исправления диктовки, загрузок и поиска."/>
+              <TextBlock Name="History" Margin="0,8" Text="0.1.2 · Пробелы между диктовками, даже без точки."/>
               <Button Name="Releases" Content="Все версии на GitHub ↗" HorizontalAlignment="Right"/>
             </StackPanel></Border>
             <TextBlock Style="{StaticResource Hint}" Text="Лицензия · PolyForm Noncommercial 1.0.0"/>

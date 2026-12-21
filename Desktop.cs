@@ -169,7 +169,13 @@ internal sealed class Destination
 
     public static bool ModifierHeld()=>new[]{16,17,18,91,92}.Any(k=>GetAsyncKeyState(k)<0);
 
-    bool AfterSentence()
+    internal static bool Separate(char before,char after)
+    {
+        return (char.IsLetterOrDigit(before) || ".,!?…:;)]}»”%".IndexOf(before)>=0) &&
+               (char.IsLetterOrDigit(after) || "([{«„".IndexOf(after)>=0);
+    }
+
+    bool CheckBoundary(char first)
     {
         try
         {
@@ -183,16 +189,16 @@ internal sealed class Destination
             if(caret.CompareEndpoints(start,caret,TextPatternRangeEndpoint.End)!=0 ||
                caret.MoveEndpointByUnit(start,TextUnit.Character,-1)!=-1)return false;
             var ch=caret.GetText(1);
-            return ch.Length==1 && ".!?…".Contains(ch);
+            return ch.Length==1 && Separate(ch[0],first);
         }
         catch(Exception){return false;}
     }
 
     public async Task<bool> NeedsSpace(string text)
     {
-        if(!char.IsLetter(text[0]))return false;
-        var check=Task.Run(AfterSentence);
-        return await Task.WhenAny(check,Task.Delay(100))==check && check.Result;
+        if(string.IsNullOrEmpty(text) || !Matches())return false;
+        var check=Task.Run(()=>CheckBoundary(text[0]));
+        return await Task.WhenAny(check,Task.Delay(150))==check && check.Result && Matches();
     }
 
     public async Task Insert(string text,string output)

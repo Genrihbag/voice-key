@@ -19,6 +19,10 @@ internal static class Probe
     {
         try
         {
+            foreach(var pair in new[]{"ае","ьП","и3","5м",",д",".А","»И",")Т",":«","о("})
+                if(!Destination.Separate(pair[0],pair[1]))throw new Exception("Missing space: "+pair);
+            foreach(var pair in new[]{" а","\nа","\tА","\u00a0Я","о ","о,","а.","г)","«Д","(А","-с","/а","а!"})
+                if(Destination.Separate(pair[0],pair[1]))throw new Exception("Extra space: "+pair);
             if(Engine.Clean("Субтитры делал DimaTorzok")!="" || Engine.Clean("Готово. Субтитры сделал Дима Таразок.")!="Готово." ||
                Engine.Clean("Включи субтитры для видео.")!="Включи субтитры для видео.")throw new Exception("Credit filter");
             if(!Hotkey.Matches(256|512|65,65,256|512) || Hotkey.Matches(256|65,65,0) || !Hotkey.Matches(163,163,0))
