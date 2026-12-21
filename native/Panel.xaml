@@ -1,0 +1,226 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="VoiceKey" Width="836" Height="685" MinWidth="660" MinHeight="480"
+        WindowStartupLocation="CenterScreen" Background="#F6F7F9" FontFamily="Segoe UI" FontSize="14" Foreground="#182236"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <Window.Resources>
+    <Style TargetType="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="Hint" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+      <Setter Property="Foreground" Value="#53647A"/><Setter Property="FontSize" Value="13"/>
+      <Setter Property="Margin" Value="0,6,0,10"/>
+    </Style>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="Background" Value="White"/><Setter Property="CornerRadius" Value="16"/>
+      <Setter Property="BorderBrush" Value="#E3E7ED"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Padding" Value="20,17"/><Setter Property="Margin" Value="0,0,0,14"/>
+    </Style>
+    <Style TargetType="ComboBox">
+      <Setter Property="Padding" Value="10,6"/><Setter Property="Margin" Value="0,6,0,13"/>
+      <Setter Property="MinHeight" Value="34"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ComboBox">
+          <Grid>
+            <ToggleButton Focusable="False" ClickMode="Press" Cursor="Hand" IsChecked="{Binding IsDropDownOpen,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}">
+              <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+                <Border Name="Shell" Background="#F3F6FB" CornerRadius="9" BorderBrush="#DBE3EE" BorderThickness="1" Padding="12,9">
+                  <Path Data="M0,0 L5,5 10,0" Stroke="#47617E" StrokeThickness="1.6" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Shell" Property="Background" Value="#EAF1FD"/></Trigger>
+                  <Trigger Property="IsChecked" Value="True"><Setter TargetName="Shell" Property="BorderBrush" Value="#236ED8"/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate></ToggleButton.Template>
+            </ToggleButton>
+            <ContentPresenter Margin="12,6,32,6" VerticalAlignment="Center" IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+            <Popup Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
+              <Border MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" Margin="0,3" CornerRadius="10" Background="White" BorderBrush="#CFD9E7" BorderThickness="1" Padding="5">
+                <ScrollViewer MaxHeight="270" VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
+              </Border>
+            </Popup>
+          </Grid>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="ComboBoxItem"><Setter Property="Padding" Value="10,7"/></Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Padding" Value="10,8"/><Setter Property="Margin" Value="0,6,0,12"/>
+      <Setter Property="BorderBrush" Value="#B4C1D2"/><Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="#174EA8"/><Setter Property="Background" Value="#E9F1FF"/>
+      <Setter Property="Padding" Value="17,9"/><Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="box" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="Opacity" Value=".84"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="box" Property="Opacity" Value=".66"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="box" Property="Opacity" Value=".45"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="RadioButton">
+      <Setter Property="Margin" Value="0,2"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="RadioButton">
+          <Border Name="tab" Background="Transparent" CornerRadius="10" Padding="12,11">
+            <DockPanel><Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Width="18" Height="18" Stretch="Uniform" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeEndLineCap="Round" Margin="0,0,11,0"/>
+              <ContentPresenter VerticalAlignment="Center"/></DockPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="tab" Property="Background" Value="#E3E8F0"/></Trigger>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="tab" Property="Background" Value="#D6E6FF"/><Setter Property="Foreground" Value="#124EAB"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType="CheckBox">
+      <Setter Property="Cursor" Value="Hand"/><Setter Property="Margin" Value="0,8"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="CheckBox">
+          <DockPanel Background="Transparent">
+            <Border Name="track" DockPanel.Dock="Right" Width="40" Height="24" CornerRadius="12" Background="#8694AA" Margin="12,0,0,0">
+              <Ellipse Name="knob" Fill="White" Width="18" Height="18" HorizontalAlignment="Left" Margin="3"/>
+            </Border>
+            <ContentPresenter VerticalAlignment="Center"/>
+          </DockPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="#1567CF"/><Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+  </Window.Resources>
+  <Grid Background="#F6F7F9">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="202"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Border Background="#EDF0F5" Padding="14,24,14,16" BorderBrush="#DFE4EC" BorderThickness="0,0,1,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="7,0,0,30">
+          <Image Name="Brand" Width="38" Height="38" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <TextBlock Text="VoiceKey" Margin="10,0,0,0" FontWeight="SemiBold" FontSize="21"/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Margin="9,0">
+          <TextBlock Name="State" FontWeight="SemiBold"/>
+          <TextBlock Name="Engine" Style="{StaticResource Hint}"/>
+        </StackPanel>
+        <StackPanel>
+          <RadioButton Name="HomeTab" Content="Диктовка" IsChecked="True" Tag="M8,3 Q8,0 11,0 Q14,0 14,3 V11 Q14,14 11,14 Q8,14 8,11 Z M4,10 Q4,18 11,18 Q18,18 18,10 M11,18 V22 M7,22 H15"/>
+          <RadioButton Name="ModelsTab" Content="Модели" Tag="M0,6 L11,0 22,6 11,12 Z M0,11 L11,17 22,11 M0,16 L11,22 22,16"/>
+          <RadioButton Name="ControlsTab" Content="Управление" Tag="M0,2 H24 V19 H0 Z M4,7 H6 M9,7 H11 M14,7 H16 M19,7 H21 M5,11 H7 M10,11 H12 M15,11 H17 M7,15 H17"/>
+          <RadioButton Name="WordsTab" Content="Словарь" Tag="M1,1 H9 Q12,1 12,4 Q12,1 15,1 H23 V19 H16 Q12,19 12,22 Q12,19 8,19 H1 Z M12,4 V22"/>
+          <RadioButton Name="ApiTab" Content="Подключение" Tag="M0,1 H22 V9 H0 Z M0,13 H22 V21 H0 Z M4,5 H7 M4,17 H7"/>
+          <RadioButton Name="AboutTab" Content="О приложении" Tag="M11,1 A10,10 0 1 1 10.99,1 M11,10 V16 M11,6 V7"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <DockPanel Grid.Column="1" Margin="26,22,26,18">
+      <TextBlock Name="TitleText" DockPanel.Dock="Top" FontSize="27" FontWeight="SemiBold" Margin="0,0,0,18"/>
+      <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+        <Button Name="Save" DockPanel.Dock="Right" Content="Применить" Background="#125FCE" Foreground="White"/>
+        <TextBlock Name="Feedback" Margin="0,0,12,0" FontSize="13" Foreground="#415572"/>
+      </DockPanel>
+      <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Grid Margin="0,0,5,0">
+          <StackPanel Name="Home">
+          <Border Style="{StaticResource Card}" Background="#140D4B" BorderThickness="0" Padding="23,22">
+              <StackPanel>
+                <TextBlock Name="DeviceStatus" Foreground="#51F6DC" FontSize="13"/>
+                <TextBlock Name="Shortcut" Foreground="White" FontSize="22" FontWeight="SemiBold" Margin="0,12,0,9"/>
+                <TextBlock Name="Gesture" Foreground="#DAE8FF"/>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <TextBlock Text="Режим вставки" FontWeight="SemiBold"/>
+              <ComboBox Name="Mode" AutomationProperties.Name="Режим вставки">
+                <ComboBoxItem>Live · текст появляется во время диктовки</ComboBoxItem>
+                <ComboBoxItem>Final · весь текст появляется после диктовки</ComboBoxItem>
+              </ComboBox>
+              <TextBlock Name="ModeHint" Style="{StaticResource Hint}" Margin="0,0,0,15"/>
+              <TextBlock Text="Проверка диктовки" FontWeight="SemiBold" Margin="0,2,0,0"/>
+              <TextBlock Text="Поставьте курсор в поле и произнесите пару фраз." Style="{StaticResource Hint}"/>
+              <TextBox Name="Test" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Height="84" FontSize="16" AutomationProperties.Name="Пробная диктовка"/>
+              <Button Name="Clear" HorizontalAlignment="Right" Content="Очистить"/>
+            </StackPanel></Border>
+          </StackPanel>
+          <StackPanel Name="Models" Visibility="Collapsed">
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <TextBlock Text="Устройство" FontWeight="SemiBold"/>
+              <ComboBox Name="Backend" AutomationProperties.Name="Ускорение"><ComboBoxItem>Автоматически</ComboBoxItem><ComboBoxItem>NVIDIA · CUDA</ComboBoxItem><ComboBoxItem>Процессор · CPU</ComboBoxItem></ComboBox>
+              <TextBlock Name="Hardware" Style="{StaticResource Hint}"/>
+            </StackPanel></Border>
+            <ItemsControl Name="ModelList"/>
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <TextBlock Text="На этом компьютере" FontWeight="SemiBold"/>
+              <TextBlock Style="{StaticResource Hint}" Text="Движок whisper.cpp загружается с GitHub, веса — с Hugging Face. После загрузки локальная диктовка работает без интернета. Записи на диск не сохраняются."/>
+              <TextBlock Name="Sources" FontSize="12" Foreground="#526784" TextWrapping="Wrap"/>
+            </StackPanel></Border>
+          </StackPanel>
+          <StackPanel Name="Controls" Visibility="Collapsed">
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <DockPanel><Button Name="Key" DockPanel.Dock="Right" AutomationProperties.Name="Изменить горячую клавишу"/><TextBlock Text="Клавиша диктовки"/></DockPanel>
+              <TextBlock Text="Нажмите на значение и введите клавишу или сочетание." Style="{StaticResource Hint}"/>
+              <ComboBox Name="GestureMode" AutomationProperties.Name="Запуск записи">
+                <ComboBoxItem>Удерживать · отпустить для остановки</ComboBoxItem>
+                <ComboBoxItem>Нажать · нажать повторно для остановки</ComboBoxItem>
+              </ComboBox>
+              <TextBlock Text="Микрофон"/><ComboBox Name="Mic" AutomationProperties.Name="Микрофон"/>
+              <TextBlock Text="Вставка текста"/><ComboBox Name="Output" AutomationProperties.Name="Способ вставки"><ComboBoxItem>Буфер обмена · Ctrl + V</ComboBoxItem><ComboBoxItem>Терминал · Shift + Insert</ComboBoxItem><ComboBoxItem>Набор символов · Unicode</ComboBoxItem></ComboBox>
+            </StackPanel></Border>
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <CheckBox Name="Sound" Content="Звук в начале записи"/>
+              <CheckBox Name="BusyCursor" Content="Показывать загрузку у курсора"/>
+            </StackPanel></Border>
+          </StackPanel>
+          <StackPanel Name="Words" Visibility="Collapsed">
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <DockPanel>
+                <Button Name="Import" Content="Импорт TXT / TSV" DockPanel.Dock="Right"/>
+                <TextBlock Text="Мой словарь" FontWeight="SemiBold"/>
+              </DockPanel>
+              <TextBlock Style="{StaticResource Hint}" Text="По одной подсказке или замене на строку. Например: Archicad или архи кад = Archicad. Только для локальной диктовки."/>
+              <TextBox Name="Dictionary" AcceptsReturn="True" MaxLength="60000" Height="85" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Словарь замен"/>
+            </StackPanel></Border>
+            <TextBlock Name="TopicCount" FontWeight="SemiBold"/>
+            <TextBox Name="Search" AutomationProperties.Name="Поиск по специальности"/>
+            <ItemsControl Name="TopicList"/>
+          </StackPanel>
+          <StackPanel Name="About" Visibility="Collapsed">
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <TextBlock Name="Version" FontSize="21" FontWeight="SemiBold"/>
+              <TextBlock Text="Голосовой ввод для Windows · whisper.cpp" Style="{StaticResource Hint}"/>
+              <Button Name="CheckUpdate" HorizontalAlignment="Left" Content="Проверить обновления"/>
+              <TextBlock Name="UpdateStatus" Style="{StaticResource Hint}"/>
+              <Button Name="FetchUpdate" Content="Скачать обновление" HorizontalAlignment="Left" Visibility="Collapsed"/>
+            </StackPanel></Border>
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <TextBlock Text="История версий" FontWeight="SemiBold"/>
+              <TextBlock Name="History" Margin="0,8" Text="0.1.0 · Локальная диктовка, Live и Final, загрузка моделей и тематические словари."/>
+              <Button Name="Releases" Content="Все версии на GitHub ↗" HorizontalAlignment="Left"/>
+            </StackPanel></Border>
+            <TextBlock Style="{StaticResource Hint}" Text="VoiceKey · PolyForm Noncommercial 1.0.0. Для коммерческого использования требуется отдельное разрешение."/>
+          </StackPanel>
+          <StackPanel Name="Api" Visibility="Collapsed">
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <CheckBox Name="Remote" Content="Использовать внешний API"/>
+              <TextBlock Style="{StaticResource Hint}" Text="При включении запись отправляется выбранному серверу. Для работы на этом компьютере оставьте переключатель выключенным."/>
+              <StackPanel Name="RemoteFields">
+                <TextBlock Text="Адрес API, включая /v1"/><TextBox Name="Url" AutomationProperties.Name="Базовый адрес"/>
+                <TextBlock Text="Модель"/><TextBox Name="RemoteModel" AutomationProperties.Name="Модель API"/>
+                <TextBlock Text="Ключ API"/><PasswordBox Name="Password" Padding="9" MaxLength="2048" Margin="0,6" AutomationProperties.Name="Ключ API"/>
+                <TextBlock Style="{StaticResource Hint}" Text="Оставьте поле пустым, чтобы сохранить ключ для того же адреса. Для Live нужен протокол VoiceKey. Внешний HTTP API получает запись целиком после остановки."/>
+                <CheckBox Name="Forget" Content="Удалить сохранённый ключ"/>
+              </StackPanel>
+            </StackPanel></Border>
+          </StackPanel>
+        </Grid>
+      </ScrollViewer>
+    </DockPanel>
+  </Grid>
+</Window>

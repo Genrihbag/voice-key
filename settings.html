@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VoiceKey · Настройки диктовки</title>
+<style>
+:root{color-scheme:dark;--bg:#101022;--surface:#19192e;--well:#111125;--line:#393953;--ink:#f7f6ff;--muted:#b3b4cf;--accent:#ffac6a;--ok:#78dfbf;--fault:#ff9eaa;--focus:#a9a8ff}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg);font:16px/1.5 "Segoe UI",sans-serif}
+main{width:min(980px,94%);margin:0 auto;padding:24px 0 42px}
+header,.row,.end,.sound,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding-bottom:22px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:11px;font-size:21px;font-weight:700;letter-spacing:-.7px}
+svg{width:24px;height:24px;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
+.brand svg{background:var(--accent);color:var(--bg);padding:6px;border-radius:10px;width:36px;height:36px;stroke-width:2.4}
+#state{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:14px}
+#state:before{content:"";width:9px;height:9px;border-radius:50%;background:currentColor}
+#state[data-ready=true]{color:var(--ok)}
+#state[data-live=true]{color:var(--accent)}
+.intro{display:flex;justify-content:space-between;align-items:center;margin:26px 0;gap:12px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(28px,4vw,36px);line-height:1.2;font-weight:650;letter-spacing:-1px}
+h2{display:flex;align-items:center;font-size:19px;gap:10px;letter-spacing:-.4px;margin-bottom:20px}
+h2 svg{color:var(--accent)}
+.intro p{font-size:15px;margin-top:6px}
+.rack{display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}
+section{padding:24px;background:var(--surface);border:1px solid var(--line);border-radius:18px;min-width:0}
+.stack{display:grid;gap:16px}
+.rack>section{min-height:100%}
+label,legend,summary{display:block;font-size:14px;line-height:1.45;font-weight:600}
+label>input:not([type=checkbox]),label>select{margin-top:7px}
+p,small,summary{color:var(--muted)}
+small{font-size:13px;line-height:1.45;display:block}
+small:empty{display:none}
+button,select,input,textarea{font:inherit}
+input:not([type=checkbox]),select,textarea,button,.choice span{min-height:46px;color:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--well);min-width:0}
+input:not([type=checkbox]),select,textarea{width:100%;font-size:16px;font-weight:400}
+button,select,summary,.choice label,.sound{cursor:pointer}
+button{font-weight:600;font-size:14px;transition:background .16s,border-color .16s}
+button:hover:enabled,select:hover{border-color:var(--muted)}
+button:disabled,fieldset:disabled{opacity:.55;cursor:default}
+button:active:enabled{transform:translateY(1px)}
+:focus-visible,.choice input:focus-visible+span{outline:3px solid var(--focus);outline-offset:3px}
+.row>*:first-child{flex:1;min-width:0}
+.row button{flex:none}
+.end{align-items:flex-end}
+.end label{min-width:0;flex:1}
+fieldset{margin:0;padding:0;min-width:0;border:0}
+legend{margin-bottom:7px;padding:0}
+.choice{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.choice input{position:absolute;opacity:0;width:1px;height:1px}
+.choice span{display:grid;place-items:center;line-height:1.3;text-align:center;padding:10px 6px}
+.choice input:checked+span{background:#372c31;color:var(--accent);border-color:var(--accent)}
+.sound{min-height:44px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent);cursor:pointer}
+.sound input{appearance:none;position:relative;width:44px;height:25px;border-radius:20px;background:#555574;margin:0}
+.sound input:before{content:"";position:absolute;background:white;width:17px;height:17px;top:4px;left:4px;border-radius:50%;transition:transform .16s}
+.sound input:checked{background:var(--accent)}
+.sound input:checked:before{transform:translateX(19px);background:var(--bg)}
+summary{display:flex;align-items:center;gap:8px;min-height:44px}
+summary:before{content:"＋";color:var(--accent)}
+details[open] summary:before{content:"−"}
+.smallrow{display:flex;align-items:center;gap:8px;min-height:44px}
+#connection{margin-top:-8px}
+.pass{display:flex;gap:8px}
+.pass button{display:grid;place-items:center;width:46px}
+.test{margin-top:18px;display:grid;grid-template-columns:1fr 1.4fr;align-items:center;gap:24px}
+.test h2{margin-bottom:7px}
+.test p{font-size:14px}
+textarea{resize:vertical;min-height:92px;line-height:1.45}
+kbd{display:inline-block;background:var(--well);border:1px solid var(--line);border-bottom-width:3px;border-radius:6px;color:var(--ink);font:600 13px "Segoe UI";padding:3px 8px;white-space:nowrap}
+.actions{margin-top:18px;min-height:50px}
+.actions>div{display:flex;gap:10px}
+#save{background:var(--accent);border-color:transparent;color:var(--bg);padding-inline:24px;font-size:16px}
+#save:hover:enabled{background:#ffc292}
+#feedback,#connection{font-size:14px;overflow-wrap:anywhere}
+.good{color:var(--ok)}
+.error{color:var(--fault)}
+.wave{display:flex;align-items:center;gap:4px;height:56px;padding-right:3px}
+.wave i{display:block;width:4px;border-radius:5px;background:#7472bc}
+.wave i:nth-child(n+10):nth-child(-n+18){background:var(--accent)}
+[hidden]{display:none!important}
+@media(max-width:740px){main{width:min(94%,560px);padding-top:16px}.rack,.test{grid-template-columns:1fr;gap:14px}.wave{display:none}section{padding:18px}.actions{align-items:stretch;flex-direction:column}.actions button{flex:1}.intro{margin:20px 0}.test{margin-top:14px}}
+@media(max-width:420px){.end,.actions>div{flex-direction:column;align-items:stretch;gap:8px}.brand{font-size:18px}#state{font-size:13px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<main>
+<header>
+<div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6m4-10v14m5-17v20m5-15v10m4-8v6"/></svg>VoiceKey</div>
+<div id="state" role="status">Подключение к приложению…</div>
+</header>
+<div class="intro"><div><h1>Настройки диктовки</h1><p id="active">Голосовой ввод в активное окно Windows</p></div><div class="wave" aria-hidden="true"></div></div>
+<form id="form" autocomplete="off">
+<fieldset id="fields" disabled>
+<div class="rack">
+<section>
+<h2><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15h8"/></svg>Управление</h2>
+<div class="stack">
+<label>Клавиша диктовки<select id="key"></select></label>
+<fieldset><legend>Как запускать запись</legend><div class="choice">
+<label><input id="hold" name="gesture" type="radio" checked><span>Удерживать</span></label>
+<label><input id="toggle" name="gesture" type="radio"><span>Переключать</span></label>
+</div></fieldset>
+<small id="hint"></small>
+<label>Микрофон<select id="device"></select></label>
+<label>Вставка текста<select id="output"><option value="paste">Буфер обмена · Ctrl + V</option><option value="shift">Терминал · Shift + Insert</option><option value="type">Набор символов · Unicode</option></select></label>
+<label class="sound">Сигнал при старте и после вставки<input id="sounds" type="checkbox" role="switch"></label>
+<label class="sound">Статус снизу по центру<input id="indicator" type="checkbox" role="switch"></label>
+</div>
+</section>
+<section>
+<h2><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h2M7 17.5h2"/></svg>Распознавание</h2>
+<div class="stack">
+<div class="end"><label>Подключение<select id="profile"></select></label><button type="button" id="add">+ Добавить API</button></div>
+<details id="details"><summary>Адрес и ключ API</summary>
+<div class="stack">
+<label id="newName" hidden>Имя подключения<input id="name" maxlength="48" placeholder="Например, Дом"></label>
+<label>Базовый адрес API<input id="url" required type="url" spellcheck="false" placeholder="https://server.example/v1"></label>
+<div><label for="password">API-ключ</label><div class="pass"><input id="password" type="password" autocomplete="new-password" spellcheck="false" placeholder="Если требуется">
+<button id="eye" type="button" aria-label="Показать ключ" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+<label id="forgetRow" class="smallrow" hidden><input type="checkbox" id="forget">Удалить сохранённый ключ</label>
+<small id="security">Ключ защищён учётной записью Windows.</small></div>
+</div></details>
+<fieldset><legend>Передача звука</legend><div class="choice">
+<label><input id="ws" name="protocol" type="radio"><span>Поток · WS</span></label>
+<label><input id="http" name="protocol" type="radio"><span>Запись · HTTP</span></label>
+</div></fieldset>
+<label>Модель<select id="model"></select></label>
+<label id="manualRow" hidden>Имя модели<input id="manual" maxlength="200" spellcheck="false"></label>
+<small id="description"></small>
+<button type="button" id="check">Проверить API и получить модели</button>
+<p id="connection" aria-live="polite"></p>
+</div>
+</section>
+</div>
+<section class="test"><div>
+<h2><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3"/></svg>Проба голоса</h2>
+<p id="instructions"></p></div>
+<textarea aria-label="Поле для проверки диктовки" rows="3" placeholder="Поставь курсор сюда и продиктуй фразу…"></textarea></section>
+</fieldset>
+<div class="actions"><p id="feedback" role="status"></p><div>
+<button id="reset" type="button" disabled>Сбросить правки</button><button type="submit" id="save" disabled>Сохранить</button>
+</div></div>
+</form>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const token=location.hash.slice(1)||sessionStorage.voicekey;
+if(token){sessionStorage.voicekey=token;history.replaceState(null,'','/')}
+const local='http://127.0.0.1:8002/v1';
+const titles={'whisper-progressive':'Whisper · по фразам','whisper-final':'Whisper · в конце','large-v3-turbo':'Whisper · large-v3-turbo'};
+const hints={'whisper-progressive':'Whisper Turbo на видеокарте. Текст вставляется по фразам.','whisper-final':'Распознавание идёт в фоне. Весь текст вставится после остановки.','large-v3-turbo':'Whisper Turbo обработает запись на видеокарте после остановки.'};
+let cfg,adding=false,choices=[],dirty=false,checking=false;
+for(const h of [6,12,22,10,16,30,17,9,18,26,38,19,32,55,42,21,32,17,9,14,24,40,23,10,19,13,6]){
+  let bar=document.createElement('i');bar.style.height=h+'px';document.querySelector('.wave').append(bar)
+}
+function say(where,text,kind=''){$(where).textContent=text;$(where).className=kind}
+async function api(path,body){
+  const opt={headers:{'X-VoiceKey':token||''}};
+  if(body){opt.method='POST';opt.body=JSON.stringify(body)}
+  let r;
+  try{r=await fetch('/'+path,opt)}catch{throw Error('VoiceKey не отвечает. Открой настройки из трея.')}
+  if(r.status===403)throw Error('Открой настройки заново из трея VoiceKey.');
+  const result=await r.json();if(!r.ok)throw Error(result.error||'Ошибка запроса');return result
+}
+function option(select,text,value){select.add(new Option(text,value))}
+function values(){
+  return {id:adding?$('name').value.trim():$('profile').value,create:adding,url:$('url').value.trim(),model:$('model').value||$('manual').value.trim(),
+    protocol:$('ws').checked?'ws':'http',password:$('password').value,forget:$('forget').checked,key:+$('key').value,hold:$('hold').checked,
+    device:+$('device').value,output:$('output').value,sounds:$('sounds').checked,indicator:$('indicator').checked}
+}
+function hint(){
+  $('hint').textContent=$('hold').checked?'Отпусти клавишу, чтобы закончить запись.':'Одно нажатие начинает запись, следующее останавливает.';
+  $('manualRow').hidden=!!$('model').value;
+  $('manual').required=!$('manualRow').hidden;
+  $('description').textContent=(isHome()&&hints[$('model').value])||($('ws').checked?'Нужен сервер с протоколом VoiceKey /realtime.':'Совместимый с OpenAI метод /audio/transcriptions.');
+}
+function isHome(){return $('url').value.trim().replace(/\/+$/,'')===local}
+function showModels(selected){
+  const ws=$('ws').checked,el=$('model');el.replaceChildren();
+  let models=isHome()?(ws?['whisper-progressive','whisper-final']:['large-v3-turbo']):choices;
+  if(selected&&!models.includes(selected)&&!isHome())models=[selected,...models];
+  for(const name of models)option(el,isHome()?titles[name]:name,name);
+  if(!isHome())option(el,'Указать вручную…','');
+  if(models.includes(selected))el.value=selected;
+  hint()
+}
+function dirtyState(v){
+  dirty=v;$('save').disabled=$('reset').disabled=!v;
+  say('feedback',v?'Есть несохранённые изменения.':'')
+}
+function profile(p){
+  adding=!p;choices=[];p=p||{url:'',model:'',protocol:'http'};
+  $('name').required=adding;$('name').value='';$('newName').hidden=!adding;
+  $('add').textContent=adding?'Отмена':'+ Добавить API';
+  $('profile').disabled=adding;$('url').value=p.url;$('details').open=adding;
+  $('password').value='';$('password').type='password';$('eye').setAttribute('aria-pressed','false');
+  $('password').placeholder=p.hasKey?'Сохранён · пустое поле оставит ключ':'Если требуется';
+  $('forget').checked=false;$('forgetRow').hidden=!p.hasKey;
+  $('security').textContent=p.hasKey?'При смене адреса введи ключ заново.':'Ключ защищён учётной записью Windows.';
+  $(p.protocol).checked=true;$('manual').value='';showModels(p.model);say('connection','');
+  if(adding)$('name').focus();
+}
+async function load(){
+  cfg=await api('settings');
+  for(const id of ['key','device','profile'])$(id).replaceChildren();
+  for(const p of cfg.profiles)option($('profile'),p.id,p.id);
+  for(const k of cfg.keys)option($('key'),k.label,k.id);
+  for(const [id,name] of Object.entries(cfg.devices))option($('device'),name,id);
+  $('profile').value=cfg.current;$('key').value=cfg.key;$('device').value=cfg.device;
+  if(!$('device').value)$('device').value='-1';
+  $('sounds').checked=cfg.sounds;$('indicator').checked=cfg.indicator;$('output').value=cfg.output;$(cfg.hold?'hold':'toggle').checked=true;
+  const current=cfg.profiles.find(p=>p.id===cfg.current);
+  $('active').textContent=cfg.current+'  /  '+(current.url===local?titles[current.model]||current.model:current.model);
+  const key=document.createElement('kbd');key.textContent=$('key').selectedOptions[0].text;
+  $('instructions').replaceChildren(cfg.hold?'Удерживай ':'Нажми ',key,cfg.hold?' и говори. Esc отменит остаток.':'. Нажми ещё раз для остановки.');
+  profile(current);dirtyState(false);$('fields').disabled=false
+}
+async function check(){
+  if(checking)return;
+  if(!$('url').reportValidity())return;
+  if(adding&&!$('name').reportValidity())return;
+  const data=values();
+  checking=true;$('check').disabled=true;say('connection','Получаю модели…');
+  try{
+    const r=await api('models',data);
+    if(data.url!==values().url || data.id!==values().id)return;
+    choices=r.models;showModels(data.model);
+    say('connection',`API доступен · моделей: ${choices.length}`,'good')
+  }catch(e){say('connection',e.message,'error')}
+  finally{checking=false;$('check').disabled=false}
+}
+$('check').onclick=check;
+$('eye').onclick=()=>{const show=$('password').type==='password';$('password').type=show?'text':'password';$('eye').setAttribute('aria-pressed',show);$('eye').setAttribute('aria-label',show?'Скрыть ключ':'Показать ключ')};
+$('add').onclick=()=>{profile(adding?cfg.profiles.find(p=>p.id===$('profile').value):null);dirtyState(true)};
+$('profile').onchange=()=>profile(cfg.profiles.find(p=>p.id===$('profile').value));
+$('url').oninput=()=>{choices=[];showModels();say('connection','')};
+$('ws').onchange=$('http').onchange=()=>showModels();
+$('form').oninput=e=>{if(e.target.tagName!=='TEXTAREA'){dirtyState(true);hint()}};
+$('reset').onclick=()=>load().catch(e=>say('feedback',e.message,'error'));
+$('form').onsubmit=async e=>{
+  e.preventDefault();if(!dirty)return;
+  const data=values();$('save').disabled=true;$('fields').disabled=true;
+  try{await api('save',data);await load();say('feedback','Настройки применены.','good')}
+  catch(e){say('feedback',e.message,'error');$('save').disabled=false}
+  finally{$('fields').disabled=false}
+};
+async function update(){
+  try{
+    const {status}=await api('status');$('state').textContent=status;
+    $('state').dataset.ready=status==='Готов к диктовке';$('state').dataset.live=status.startsWith('Слушаю')
+  }catch{$('state').textContent='Нет связи с приложением';$('state').dataset.ready='false'}
+}
+load().then(()=>{update();setInterval(()=>{if(!document.hidden)update()},1200);if(isHome())check()}).catch(e=>say('feedback',e.message,'error'));
+</script>
+</html>

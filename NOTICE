@@ -1,0 +1,15 @@
+Required Notice: Copyright 2026 Genrihbag and VoiceKey contributors.
+VoiceKey is distributed under PolyForm Noncommercial License 1.0.0.
+Commercial use of original VoiceKey code requires separate authorization.
+
+Third-party materials are not relicensed:
+* whisper.cpp and ggml headers in native/: ggml authors, MIT, see native/LICENSE.
+* Ustno technology vocabulary, Kirill Tsukanov, MIT, see engine/LICENSE.ustno.
+* Russian Wiktionary category catalog and optional lists of terms:
+  contributors to https://ru.wiktionary.org/wiki/Категория:Термины/ru
+  CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+  The catalog lists category IDs, names and approximate entry counts.
+  Lists are filtered, deduplicated and sorted; no definitions are copied.
+  These adaptations remain available under CC BY-SA 4.0.
+* Downloaded model weights, binary runtimes and their dependencies are separate
+  products governed by the respective upstream licenses and distribution terms.

@@ -1,0 +1,37 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="335" MaxHeight="560" SizeToContent="Height"
+        WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True" AllowsTransparency="True"
+        Background="Transparent" Foreground="#182236" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border Name="Surface" Background="{TemplateBinding Background}" CornerRadius="10" Padding="12,10" BorderBrush="Transparent" BorderThickness="1">
+            <ContentPresenter VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#E8F6F2"/><Setter Property="Foreground" Value="#123E3B"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Background" Value="#D2EDE4"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#267F70"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".48"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+  </Window.Resources>
+  <Border Margin="15" Background="White" Padding="8" BorderBrush="#DCE8E6" BorderThickness="1" CornerRadius="19">
+    <Border.Effect><DropShadowEffect BlurRadius="15" ShadowDepth="3" Opacity=".19" Color="#15213A"/></Border.Effect>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel>
+        <DockPanel Margin="10,10,10,14">
+          <Image Name="Mark" Width="38" Height="38" Margin="0,0,12,0" Stretch="Uniform"/>
+          <StackPanel>
+            <TextBlock Text="VoiceKey" FontSize="16" FontWeight="SemiBold" Foreground="#142B3A"/>
+            <TextBlock Name="Status" Foreground="#486B69" FontSize="12" TextWrapping="Wrap"/>
+          </StackPanel>
+        </DockPanel>
+        <StackPanel Name="Rows"/>
+      </StackPanel>
+    </ScrollViewer>
+  </Border>
+</Window>

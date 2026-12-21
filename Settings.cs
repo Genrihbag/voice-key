@@ -1,0 +1,127 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Web.Script.Serialization;
+
+internal sealed class Profile
+{
+#if NATIVE
+    public const string Local = "native";
+    public string acceleration {get;set;}="auto";
+    public string dictionary {get;set;}="";
+    public int[] topics {get;set;}=Array.Empty<int>();
+#else
+    public const string Local = "http://127.0.0.1:8002/v1";
+#endif
+    public string url { get; set; } = Local;
+    public string model { get; set; } = "whisper-progressive";
+    public string protocol { get; set; } = "ws";
+    public string secret { get; set; } = "";
+
+    public string Key()
+    {
+        return string.IsNullOrEmpty(secret) ? "" :
+            Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(secret),null,DataProtectionScope.CurrentUser));
+    }
+
+#if NATIVE
+    public string RequestKey() => Key();
+#else
+    public string RequestKey() => url==Local
+        ? File.ReadAllText(Path.Combine(Settings.Folder,"gpu.token")).Trim() : Key();
+#endif
+
+    public void SetKey(string value)
+    {
+        if (value.StartsWith("Bearer ",StringComparison.OrdinalIgnoreCase)) value=value.Substring(7).Trim();
+        if (value.Length>2048 || value.Contains("\r") || value.Contains("\n"))
+            throw new ArgumentException("Проверь API-ключ.");
+        secret = value=="" ? "" : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value),null,DataProtectionScope.CurrentUser));
+    }
+
+    public void Validate()
+    {
+#if NATIVE
+        if(url==Local)return;
+#endif
+        if (!Uri.TryCreate(url,UriKind.Absolute,out var address) || address.UserInfo!="" ||
+            address.Query!="" || address.Fragment!="" || (address.Scheme!="http" && address.Scheme!="https"))
+            throw new ArgumentException("Укажи базовый адрес API, например "+Local);
+        if (address.Scheme=="http" && !address.IsLoopback)
+        {
+            if (!IPAddress.TryParse(address.Host,out var ip)) throw new ArgumentException("Для внешнего API нужен HTTPS.");
+            var b=ip.GetAddressBytes();
+            if (b.Length!=4 || !(b[0]==10 || (b[0]==192 && b[1]==168) || (b[0]==172 && b[1]>=16 && b[1]<=31)))
+                throw new ArgumentException("Для внешнего API нужен HTTPS.");
+        }
+        url=address.AbsoluteUri.TrimEnd('/');
+        if (protocol!="http" && protocol!="ws") throw new ArgumentException("Неизвестный протокол.");
+    }
+
+    public HttpClient Client(int seconds)
+    {
+        var client = new HttpClient(new HttpClientHandler {AllowAutoRedirect=false,UseProxy=false}) {
+            Timeout=TimeSpan.FromSeconds(seconds), MaxResponseContentBufferSize=1024*1024
+        };
+        var key=RequestKey();
+        if (key!="") client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",key);
+        return client;
+    }
+}
+
+internal sealed class Settings
+{
+#if NATIVE
+    public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VoiceKeyNative");
+#else
+    public static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"VoiceKey");
+#endif
+    static readonly string FileName=Path.Combine(Folder,"settings.json");
+    public static readonly Dictionary<int,string> Keys = new Dictionary<int,string> {
+        [163]="Правый Ctrl",[165]="Правый Alt",[145]="Scroll Lock",[19]="Pause",[119]="F8",[120]="F9",[121]="F10",[122]="F11",[123]="F12",[124]="F13"
+    };
+#if NATIVE
+    public Dictionary<string,Profile> profiles { get; set; } = new Dictionary<string,Profile> { ["Локально"]=new Profile {model="large-v3-turbo"} };
+    public string current { get; set; }="Локально";
+#else
+    public Dictionary<string,Profile> profiles { get; set; } = new Dictionary<string,Profile> { ["RTX 3060"]=new Profile() };
+    public string current { get; set; }="RTX 3060";
+#endif
+    public int key { get; set; }=163;
+    public bool hold { get; set; }=true;
+    public bool sounds { get; set; }=true;
+#if NATIVE
+    public bool busyCursor {get;set;}=false;
+#else
+    public bool indicator { get; set; }=true;
+#endif
+    public int device { get; set; }=-1;
+    public string output { get; set; }="paste";
+    public Profile Active() => profiles[current];
+    public static Settings Load()
+    {
+        if (!File.Exists(FileName)) return new Settings();
+        var value=new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(FileName));
+#if NATIVE
+        if (!Hotkey.Valid(value.key))value.key=163;
+#else
+        if (!Keys.ContainsKey(value.key)) throw new InvalidDataException("Проверь горячую клавишу в settings.json.");
+#endif
+        value.Active().Validate();
+        return value;
+    }
+    public void Save()
+    {
+        Directory.CreateDirectory(Folder);
+        var tmp=FileName+".tmp";
+        File.WriteAllText(tmp,new JavaScriptSerializer().Serialize(this));
+        if (File.Exists(FileName)) File.Replace(tmp,FileName,null);
+        else File.Move(tmp,FileName);
+    }
+}

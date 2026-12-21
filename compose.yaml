@@ -1,0 +1,25 @@
+name: voicekey
+services:
+  whisper:
+    build: ./engine
+    restart: always
+    gpus: all
+    ports:
+      - "127.0.0.1:8002:8002"
+    volumes:
+      - type: bind
+        source: ${LOCALAPPDATA}/VoiceKey/model
+        target: /model
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets: [token]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1',8002),2).close()"]
+      interval: 15s
+      start_period: 60s
+      start_interval: 2s
+      timeout: 5s
+secrets:
+  token:
+    file: ${LOCALAPPDATA}/VoiceKey/gpu.token

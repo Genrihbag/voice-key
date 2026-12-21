@@ -1,0 +1,19 @@
+param([switch]$Package)
+$ErrorActionPreference='Stop'
+Set-Location $PSScriptRoot
+if(!(Test-Path 'out/VoiceEngine.exe') -or (Get-Item worker.cpp).LastWriteTime -gt (Get-Item out/VoiceEngine.exe).LastWriteTime){
+    & .\worker.cmd
+    if($LASTEXITCODE){throw 'Worker build failed'}
+}
+$compiler=Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft Visual Studio\*\*\MSBuild\Current\Bin\Roslyn\csc.exe" |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$wpf="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF"
+$refs='WindowsBase','PresentationCore','PresentationFramework','UIAutomationClient','UIAutomationTypes','WindowsFormsIntegration' | ForEach-Object {"/r:$wpf\$_.dll"}
+$assets='/resource:catalog.tsv,catalog.tsv','/resource:Tiles.xaml,tiles','/resource:Panel.xaml,panel','/resource:Tray.xaml,tray','/resource:Brand.png,Brand.png','/resource:VoiceKey.ico,VoiceKey.ico','/resource:Recording.ico,Recording.ico','/resource:Processing.ico,Processing.ico'
+& $compiler.FullName /nologo /target:winexe /platform:x64 /langversion:latest /optimize+ /utf8output /codepage:65001 /define:NATIVE /out:out\VoiceKey.exe /win32icon:VoiceKey.ico @assets /resource:..\start.wav,bubble.wav /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Net.Http.dll /r:System.Security.dll /r:System.Xaml.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll @refs ..\Program.cs ..\Speech.cs ..\Settings.cs ..\Desktop.cs ..\Microphone.cs *.cs
+if($LASTEXITCODE){throw 'Client build failed'}
+if($Package){
+    & .\tools\nsis-3.11\makensis.exe /V2 /INPUTCHARSET UTF8 VoiceKey.nsi
+    if($LASTEXITCODE){throw 'Setup build failed'}
+    Get-Item out\VoiceKey-Setup.exe | Select-Object FullName,Length
+}

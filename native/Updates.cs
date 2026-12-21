@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Reflection;
+
+[assembly:AssemblyVersion("0.1.0.0")]
+[assembly:AssemblyFileVersion("0.1.0.0")]
+internal sealed partial class NativePanel
+{
+    const string Repo="Genrihbag/voice-key";
+    const string Releases="https://github.com/"+Repo+"/releases";
+    static readonly Version currentVersion=new Version(Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
+    public sealed class Release
+    {
+        public string tag_name {get;set;}
+        public string body {get;set;}
+        public bool prerelease {get;set;}
+        public bool draft {get;set;}
+        public Asset[] assets {get;set;}
+        public Version Number=>Version.TryParse(tag_name?.TrimStart('v'),out var value)?value:null;
+    }
+    public sealed class Asset
+    {
+        public string name {get;set;}
+        public string digest {get;set;}
+        public long size {get;set;}
+    }
+    static HttpClient Github()
+    {
+        var client=new HttpClient {Timeout=TimeSpan.FromSeconds(45),MaxResponseContentBufferSize=8388608};
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("VoiceKey/"+currentVersion);
+        return client;
+    }
+    internal static async Task<Release[]> GetReleases(CancellationToken cancel)
+    {
+        using var client=Github();
+        using var r=await client.GetAsync("https://api.github.com/repos/"+Repo+"/releases?per_page=20",cancel).ConfigureAwait(false);
+        r.EnsureSuccessStatusCode();
+        var json=new JavaScriptSerializer {MaxJsonLength=8388608};
+        return json.Deserialize<Release[]>(await r.Content.ReadAsStringAsync().ConfigureAwait(false))
+            .Where(x=>!x.draft && !x.prerelease && x.Number!=null && x.tag_name=="v"+x.Number)
+            .OrderByDescending(x=>x.Number).ToArray();
+    }
+    internal static async Task<string> DownloadUpdate(Release release,IProgress<string> progress,CancellationToken cancel)
+    {
+        const string filename="VoiceKey-Setup.exe";
+        var asset=release.assets?.FirstOrDefault(a=>a.name==filename);
+        if(asset==null || asset.size<=0 || asset.size>67108864 ||
+           !Regex.IsMatch(asset.digest??"",@"\Asha256:[0-9a-f]{64}\z") || release.tag_name!="v"+release.Number)
+            throw new InvalidDataException("Нет установщика с контрольной суммой. Откройте страницу версии.");
+        using var client=Github();
+        using var r=await client.GetAsync(Releases+"/download/"+release.tag_name+"/"+filename,HttpCompletionOption.ResponseHeadersRead,cancel).ConfigureAwait(false);
+        r.EnsureSuccessStatusCode();
+        var dir=Path.Combine(Packages.Root,"updates",release.tag_name);
+        Directory.CreateDirectory(dir);
+        string dest=Path.Combine(dir,filename),part=dest+".part";
+        try
+        {
+            var meter=new TransferProgress("VoiceKey",asset.size,0,progress);
+            using(var input=await r.Content.ReadAsStreamAsync().ConfigureAwait(false))
+            using(var file=File.Create(part))
+            {
+                byte[] buffer=new byte[65536];
+                int n;
+                while((n=await input.ReadAsync(buffer,0,buffer.Length,cancel).ConfigureAwait(false))>0)
+                {
+                    if(file.Length+n>asset.size)throw new InvalidDataException();
+                    file.Write(buffer,0,n);
+                    meter.Report(file.Length);
+                }
+                file.Position=0;
+                using var sha=SHA256.Create();
+                if(file.Length!=asset.size || "sha256:"+BitConverter.ToString(sha.ComputeHash(file)).Replace("-","").ToLowerInvariant()!=asset.digest)
+                    throw new InvalidDataException("Контрольная сумма установщика не совпадает.");
+            }
+            if(File.Exists(dest))File.Replace(part,dest,null);else File.Move(part,dest);
+            return dest;
+        }
+        finally {if(File.Exists(part))File.Delete(part);}
+    }
+    void InitUpdates()
+    {
+        Label("Version","VoiceKey "+currentVersion);
+        var check=Get<Button>("CheckUpdate");
+        var fetch=Get<Button>("FetchUpdate");
+        Release latest=null;
+        Get<Button>("Releases").Click+=(s,e)=>Process.Start(new ProcessStartInfo(Releases){UseShellExecute=true});
+        check.Click+=async(s,e)=>{
+            check.IsEnabled=false;fetch.Visibility=Visibility.Collapsed;
+            Label("UpdateStatus","Проверяю GitHub Releases…");
+            try
+            {
+                var releases=await GetReleases(lifetime.Token);
+                latest=releases.FirstOrDefault();
+                if(latest==null){Label("UpdateStatus","Пока нет опубликованных версий.");return;}
+                Label("History",string.Join("\n\n",releases.Select(x=>x.tag_name+"\n"+x.body)));
+                if(latest.Number>currentVersion)
+                {
+                    Label("UpdateStatus","Доступна версия "+latest.Number);
+                    fetch.Visibility=Visibility.Visible;
+                }
+                else Label("UpdateStatus","Установлена актуальная версия.");
+            }
+            catch(Exception){Label("UpdateStatus","GitHub недоступен. Повторите проверку позже.");}
+            finally {check.IsEnabled=true;}
+        };
+        fetch.Click+=async(s,e)=>{
+            check.IsEnabled=fetch.IsEnabled=false;
+            try
+            {
+                var file=await DownloadUpdate(latest,new Progress<string>(v=>Label("UpdateStatus",v)),lifetime.Token);
+                Label("UpdateStatus","Загрузка завершена. Закройте VoiceKey в трее и запустите установщик.");
+                Process.Start("explorer.exe","/select,\""+file+"\"");
+            }
+            catch(Exception ex){Label("UpdateStatus",ex is InvalidDataException?ex.Message:"Не удалось скачать обновление.");}
+            finally {check.IsEnabled=fetch.IsEnabled=true;}
+        };
+    }
+}
