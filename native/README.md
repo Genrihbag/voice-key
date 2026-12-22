@@ -1,6 +1,6 @@
 # VoiceKey Native — сборка и установка
 
-Версия установщика: **0.1.5**. Для Windows x64; нужны .NET Framework 4.8 и Microsoft Visual C++ Redistributable x64. Установщик работает без повышения прав. Движок, модели и ускорители скачиваются по запросу.
+Версия установщика: **0.1.6**. Для Windows x64; нужны .NET Framework 4.8 и Microsoft Visual C++ Redistributable x64. Установщик работает без повышения прав. Движок, модели и ускорители скачиваются по запросу.
 
 Для [GigaAM v4 CTC INT8](https://huggingface.co/ai-babai/gigaam-v4-onnx/tree/v0.3.1/ctc-e2e) программа загружает модель и ONNX Runtime по нажатию «Скачать». Этот вариант использует CPU. Ускорение NVIDIA для Whisper и Parakeet загружается отдельной кнопкой. Движок стартует при диктовке и выгружается через 30 секунд простоя.
 

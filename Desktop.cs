@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Linq;
 using System.Windows.Automation;
 using System.Windows.Automation.Text;
@@ -104,7 +103,6 @@ internal sealed class Destination
     readonly IntPtr window=GetForegroundWindow(),focus=Focused();
     readonly Task<string> original;
     Task<string> currentField;
-    readonly Stopwatch checkAge=Stopwatch.StartNew();
     bool left;
     public Destination()
     {
@@ -117,7 +115,10 @@ internal sealed class Destination
         {
             if(!Matches())return null;
             var field=AutomationElement.FocusedElement;
-            if(field==null || field.Current.IsPassword || field.Current.ControlType!=ControlType.Edit)return null;
+            if(field==null || field.Current.IsPassword)return null;
+            var type=field.Current.ControlType;
+            if(type!=ControlType.Edit && !(type==ControlType.Document && field.Current.HasKeyboardFocus &&
+                field.TryGetCurrentPattern(TextPattern.Pattern,out _)))return null;
             var id=field.GetRuntimeId();
             return Matches() && id!=null && id.Length>0?string.Join(".",id):null;
         }
@@ -127,6 +128,7 @@ internal sealed class Destination
     {
         if(Matches())return true;
         left=true;
+        currentField=null;
         return false;
     }
     public bool RequiresManual=>left && original.IsCompleted && original.Result==null;
@@ -134,13 +136,11 @@ internal sealed class Destination
     {
         if(!Here())return false;
         if(!original.IsCompleted || original.Result==null)return !left && original.IsCompleted;
-        if(currentField!=null && (!currentField.IsCompleted || checkAge.ElapsedMilliseconds<1000))return false;
-        checkAge.Restart();
-        currentField=Task.Run(ReadField);
-        if(await Task.WhenAny(currentField,Task.Delay(500))!=currentField)return false;
-        if(original.Result!=currentField.Result || !Here())return false;
+        if(currentField!=null && !currentField.IsCompleted)return false;
+        var check=currentField=Task.Run(ReadField);
+        if(await Task.WhenAny(check,Task.Delay(1500))!=check || check!=currentField)return false;
         currentField=null;
-        return true;
+        return original.Result==check.Result && Here();
     }
     static IntPtr Focused()
     {
@@ -169,11 +169,15 @@ internal sealed class Destination
 
     public static bool ModifierHeld()=>new[]{16,17,18,91,92}.Any(k=>GetAsyncKeyState(k)<0);
 
+    const string PrivateClipboard="ExcludeClipboardContentFromMonitorProcessing";
+    internal static bool PlainText(string[] formats)=>formats.All(f=>f=="Text" || f=="UnicodeText" ||
+        f=="OEMText" || f=="Locale" || f=="System.String" || f==PrivateClipboard);
+
     public static void CopyLocal(string text)
     {
         var data=new DataObject();
         data.SetText(text);
-        data.SetData("ExcludeClipboardContentFromMonitorProcessing",false,new System.IO.MemoryStream(new byte[4]));
+        data.SetData(PrivateClipboard,false,new System.IO.MemoryStream(new byte[4]));
         Clipboard.SetDataObject(data,true);
     }
 
@@ -220,7 +224,7 @@ internal sealed class Destination
         var original=Clipboard.GetDataObject();
         string[] formats=original?.GetFormats(false)??new string[0];
         // Do not replace images, files, rich text or delayed clipboard data.
-        if(formats.Any(f=>f!="Text" && f!="UnicodeText" && f!="OEMText" && f!="Locale" && f!="System.String"))
+        if(!PlainText(formats))
         {Type(text);return;}
         string old=Clipboard.ContainsText()?Clipboard.GetText():null;
         if(formats.Length>0 && old==null){Type(text);return;}

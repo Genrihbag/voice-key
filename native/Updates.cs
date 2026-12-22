@@ -13,8 +13,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Reflection;
 
-[assembly:AssemblyVersion("0.1.5.0")]
-[assembly:AssemblyFileVersion("0.1.5.0")]
+[assembly:AssemblyVersion("0.1.6.0")]
+[assembly:AssemblyFileVersion("0.1.6.0")]
 internal sealed partial class NativePanel
 {
     public Func<bool> CanUpdate;
@@ -26,6 +26,9 @@ internal sealed partial class NativePanel
     {
         public string tag_name {get;set;}
         public string body {get;set;}
+        public string published_at {get;set;}
+        public string Date=>DateTimeOffset.TryParse(published_at,out var date)?date.ToLocalTime().ToString("dd.MM.yyyy"):"";
+        public string Notes=>FormatNotes(body);
         public bool prerelease {get;set;}
         public bool draft {get;set;}
         public Asset[] assets {get;set;}
@@ -90,10 +93,25 @@ internal sealed partial class NativePanel
         }
         finally {if(File.Exists(part))File.Delete(part);}
     }
+    static string FormatNotes(string body)
+    {
+        var lines=new List<string>();
+        foreach(var raw in (body??"").Replace("\\r\\n","\n").Replace("\\n","\n").Split('\n'))
+        {
+            string line=raw.Trim().TrimEnd('\\').Trim();
+            if(line=="" || line.StartsWith("SHA-256:",StringComparison.OrdinalIgnoreCase))continue;
+            line=Regex.Replace(line,@"^#{1,6}\s+","").Replace("**","").Replace("`","");
+            line=Regex.Replace(line,@"\[([^\]]+)\]\(https?://[^)]+\)","$1");
+            lines.Add(Regex.Replace(line,@"^[-*+]\s+","• "));
+        }
+        return string.Join("\n",lines);
+    }
     void InitUpdates()
     {
         Label("Version","VoiceKey "+currentVersion);
         Label("SidebarVersion","v"+currentVersion);
+        var cards=Get<ItemsControl>("ReleaseList");
+        cards.ItemsSource=new[]{new Release{tag_name="v"+currentVersion,body="Версии расшифровок, информация о модели и сохранение настроек."}};
         var check=Get<Button>("CheckUpdate");
         var fetch=Get<Button>("FetchUpdate");
         Release latest=null;
@@ -106,7 +124,7 @@ internal sealed partial class NativePanel
                 var releases=await GetReleases(lifetime.Token);
                 latest=releases.FirstOrDefault();
                 if(latest==null){Label("UpdateStatus","Пока нет опубликованных версий.");return;}
-                Label("History",string.Join("\n\n",releases.Select(x=>x.tag_name+"\n"+x.body)));
+                cards.ItemsSource=releases;
                 if(latest.Number>currentVersion)
                 {
                     Label("UpdateStatus","Доступна версия "+latest.Number);

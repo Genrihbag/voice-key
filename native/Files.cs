@@ -118,11 +118,8 @@ internal sealed partial class NativePanel
         var name=FileControl<TextBlock>("Filename");
         name.ToolTip=Path.GetFileName(path);
         name.Text=Path.GetFileName(path)??"Перетащите аудио или видео";
-        if(path!=null)
-        {
-            FileControl<Border>("Result").Visibility=Visibility.Collapsed;
-            FileControl<TextBox>("Transcript").Clear();
-        }
+        FileControl<Border>("Result").Visibility=Visibility.Collapsed;
+        FileControl<TextBox>("Transcript").Clear();
         FileStatus("");
         FileControls();
     }
@@ -171,23 +168,14 @@ internal sealed partial class NativePanel
             if(string.IsNullOrWhiteSpace(text)){FileStatus("Речь не обнаружена.");return;}
             FileControl<TextBox>("Transcript").Text=text;
             FileControl<Border>("Result").Visibility=Visibility.Visible;
-            string original="";
             if(read().keepHistory)
             {
                 FileStatus("Сохранение в историю…");
-                try {original=await Task.Run(()=>OriginalStore.Archive(Originals,mediaPath,job.Token));}
-                catch(Exception) when(!job.IsCancellationRequested)
-                {
-                    Remember(text,DateTime.Now,Path.GetFileName(mediaPath));
-                    FileStatus("Текст готов. Не удалось сохранить копию файла.");
-                    return;
-                }
-                if(job.IsCancellationRequested || !read().keepHistory || closing)
-                {
-                    OriginalStore.Delete(Originals,original);
-                    return;
-                }
-                Remember(text,DateTime.Now,Path.GetFileName(mediaPath),original);
+                var entry=new Transcript(text,DateTime.Now,Path.GetFileName(mediaPath),ModelName(profile));
+                await QueueHistory(entry,file:mediaPath,cancel:job.Token);
+                job.Token.ThrowIfCancellationRequested();
+                if(historyError!=""){FileStatus(historyError);return;}
+                if(!entry.HasOriginal){FileStatus("Текст готов. Не удалось сохранить копию файла.");return;}
             }
             FileStatus("Готово");
         }

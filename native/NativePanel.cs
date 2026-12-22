@@ -107,6 +107,16 @@ internal sealed partial class NativePanel : IDisposable
         Combo("Output").SelectedIndex=Array.IndexOf(outputs,cfg.output);
         Combo("Mode").SelectedIndex=local.protocol=="ws"?0:1;
         Combo("Backend").SelectedIndex=Math.Max(0,Array.IndexOf(backends,local.acceleration));
+        foreach(var name in new[]{"Backend","Limits","Mic","Mode","GestureMode","Output","HistoryDays","Provider","CloudModel"})
+        {
+            Combo(name).PreviewMouseWheel+=(s,e)=>{
+                var box=(ComboBox)s;
+                if(box.IsDropDownOpen || !box.IsKeyboardFocusWithin)return;
+                var scroll=Get<ScrollViewer>("Scroll");
+                scroll.ScrollToVerticalOffset(scroll.VerticalOffset-e.Delta);
+                e.Handled=true;
+            };
+        }
         Combo("Limits").SelectedIndex=local.budget>=0 && local.budget<=2?local.budget:1;
         Combo("GestureMode").SelectedIndex=cfg.hold?0:1;
         Switch("Sound").IsChecked=cfg.sounds;
@@ -119,6 +129,7 @@ internal sealed partial class NativePanel : IDisposable
         InitDashboard();
         InitFiles();
         InitHistory();
+        Get<Grid>("PageArea").SizeChanged+=(s,e)=>LayoutPages(e.NewSize.Width);
         try
         {
             using var run=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey);
@@ -153,8 +164,27 @@ internal sealed partial class NativePanel : IDisposable
         Refresh();State();
         Page(Packages.Ready(cfg.Active())?"Home":"Models");
     }
+    void LayoutPages(double width)
+    {
+        bool wide=width>=900;
+        foreach(var grid in new[]{Get<Grid>("SettingsGrid"),Dash<Grid>("OverviewGrid"),FileControl<Grid>("MediaGrid")})
+        {
+            grid.ColumnDefinitions[1].Width=wide?new GridLength(1,GridUnitType.Star):new GridLength(0);
+            var second=(FrameworkElement)grid.Children[1];
+            Grid.SetRow(second,wide?0:1);
+            Grid.SetColumn(second,wide?1:0);
+            second.Margin=new Thickness(wide?12:0,0,0,0);
+        }
+        FileControl<TextBox>("Transcript").MaxHeight=wide?640:240;
+        Get<Border>("QuickModes").HorizontalAlignment=wide?HorizontalAlignment.Left:HorizontalAlignment.Stretch;
+        Get<Border>("QuickModes").Width=wide?360:double.NaN;
+        foreach(string name in new[]{"ModelList","RouterList","TopicList","ReleaseList"})
+            Get<ItemsControl>(name).Tag=Math.Floor((width+10)/(wide?2:1));
+    }
+
     void Page(string name)
     {
+        Get<DockPanel>("Workspace").MaxWidth=name=="HistoryPage"?880:1320;
         foreach(string page in pages)Get<StackPanel>(page).Visibility=page==name?Visibility.Visible:Visibility.Collapsed;
         var tab=Get<RadioButton>(name+"Tab");
         if(tab.IsChecked!=true){tab.IsChecked=true;return;}
@@ -277,7 +307,7 @@ internal sealed partial class NativePanel : IDisposable
             if(data.Length>input.MaxLength)throw new IOException("Словарь ограничен 60 000 знаков.");
             new Lexicon(data,Array.Empty<int>());
             input.Text=data;
-            Label("Feedback","Слова добавлены. Нажмите «Применить».");
+            Label("Feedback","Слова добавлены. Нажмите «Сохранить».");
         }
         catch(Exception e){Label("Feedback",e.Message);}
     }
@@ -376,7 +406,7 @@ internal sealed partial class NativePanel : IDisposable
                     throw new IOException("Не удалось изменить автозапуск: "+ex.Message,ex);
                 }
             }
-            Refresh();State();Page("Home");Label("Feedback","Настройки сохранены");
+            Refresh();State();Label("Feedback","Настройки сохранены");
         }
         catch(Exception e){Label("Feedback",e.Message);}
     }
@@ -438,7 +468,9 @@ internal sealed partial class NativePanel : IDisposable
     }
     public void Dispose()
     {
-        closing=true;retention.Stop();lifetime.Cancel();timer?.Stop();window?.Close();flyout?.Close();
+        closing=true;retention.Stop();lifetime.Cancel();timer?.Stop();
+        historyWork?.Wait();
+        window?.Close();flyout?.Close();
     }
     public static void Check()
     {
@@ -452,7 +484,7 @@ internal sealed partial class NativePanel : IDisposable
         if(cfg.Active().protocol!="http" || panel.Combo("Mode").SelectedIndex!=1)throw new Exception("Quick Final");
         panel.QuickMode(true);
         if(cfg.Active().protocol!="ws" || panel.Combo("Mode").SelectedIndex!=0)throw new Exception("Quick Live");
-        panel.Remember("Проверка истории. Вторая фраза.",DateTime.Now,"Диктовка");
+        panel.Remember("Проверка истории. Вторая фраза.",DateTime.Now,"Диктовка",cfg.Active());
         using var ico=new System.Drawing.Icon(typeof(NativePanel).Assembly.GetManifestResourceStream("VoiceKey.ico"),16,16);
         using var tray=typeof(NativePanel).Assembly.GetManifestResourceStream("tray");
         var popup=(Window)XamlReader.Load(tray);
@@ -460,6 +492,20 @@ internal sealed partial class NativePanel : IDisposable
         foreach(string name in panel.pages)
         {
             panel.Page(name);
+            if(name=="FilesPage")
+            {
+                panel.FileControl<Border>("Result").Visibility=Visibility.Visible;
+                panel.FileControl<TextBox>("Transcript").Text="Пример готовой расшифровки.";
+            }
+            if(name=="About")
+            {
+                var releases=new[]{
+                    new Release{tag_name="v"+currentVersion,body="### История\n- **Версии расшифровок**\\n- Модель и время\nSHA-256: test"},
+                    new Release{tag_name="v0.1.5",body="Расшифровка файлов и автоудаление истории."}
+                };
+                if(releases[0].Notes!="История\n• Версии расшифровок\n• Модель и время")throw new Exception("Release formatting");
+                panel.Get<ItemsControl>("ReleaseList").ItemsSource=releases;
+            }
             var root=(FrameworkElement)panel.window.Content;
             root.Measure(new Size(850,710));root.Arrange(new Rect(0,0,850,710));root.UpdateLayout();
             if(name=="Models")
@@ -479,23 +525,44 @@ internal sealed partial class NativePanel : IDisposable
                 var delete=(Button)list.ItemTemplate.FindName("Delete",row);
                 delete.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,delete));
                 if(list.Items.Count!=0)throw new Exception("History delete");
-                panel.Remember(string.Concat(Enumerable.Repeat("Длинная запись. ",15)),DateTime.Now,"Диктовка");
+                panel.Remember(string.Concat(Enumerable.Repeat("Длинная запись. ",15)),DateTime.Now,"Диктовка",cfg.Active());
                 root.UpdateLayout();
                 row=(ContentPresenter)list.ItemContainerGenerator.ContainerFromIndex(0);
                 expand=(System.Windows.Controls.Primitives.ToggleButton)list.ItemTemplate.FindName("Expand",row);
                 FitHistoryRow(expand);
                 if(!expand.IsEnabled)throw new Exception("Clipped history entry cannot expand");
                 cfg.historyDays=30;
-                panel.Remember("Старая запись",DateTime.Now.AddDays(-31),"Диктовка");
+                panel.Remember("Старая запись",DateTime.Now.AddDays(-31),"Диктовка",cfg.Active());
                 panel.CheckRetention();
-                if(list.Items.Count!=1 || !((Transcript)list.Items[0]).Text.StartsWith("Длинная"))throw new Exception("History retention");
+                if(list.Items.Count!=1 || !((Transcript[])list.Items[0])[0].Text.StartsWith("Длинная"))throw new Exception("History retention");
                 cfg.historyDays=0;
+                var now=DateTime.Now;
+                panel.QueueHistory(new Transcript("Первая расшифровка.",now.AddMinutes(-1),"Встреча.ogg","GigaAM v4 CTC · INT8"){Fingerprint="sample"});
+                panel.QueueHistory(new Transcript("Вторая расшифровка.",now,"Встреча.ogg","Whisper Large v3 · FP16"){Fingerprint="sample",Revision=2});
+                root.UpdateLayout();
+                row=(ContentPresenter)list.ItemContainerGenerator.ContainerFromIndex(0);
+                var versions=(ComboBox)list.ItemTemplate.FindName("Versions",row);
+                var copy=(Button)list.ItemTemplate.FindName("Copy",row);
+                if(list.Items.Count!=2 || versions.Items.Count!=2 || ((Transcript)copy.DataContext).Revision!=2)
+                    throw new Exception("Latest file revision");
+                versions.SelectedIndex=1;
+                root.UpdateLayout();
+                if(((Transcript)copy.DataContext).Text!="Первая расшифровка.")throw new Exception("Version selection");
+                versions.SelectedIndex=0;
+                root.UpdateLayout();
+                FitHistoryRow((System.Windows.Controls.Primitives.ToggleButton)list.ItemTemplate.FindName("Expand",row));
             }
-            var image=new RenderTargetBitmap(850,710,96,96,PixelFormats.Pbgra32);
-            image.Render(root);
-            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
-            using var output=File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,name+".png"));
-            encoder.Save(output);
+            foreach(int width in new[]{850,1440})
+            {
+                root.Measure(new Size(width,710));root.Arrange(new Rect(0,0,width,710));root.UpdateLayout();
+                if(name=="Home" && Grid.GetColumn(panel.Dash<Grid>("OverviewGrid").Children[1])!=(width==850?0:1))
+                    throw new Exception("Dashboard columns");
+                var image=new RenderTargetBitmap(width,710,96,96,PixelFormats.Pbgra32);
+                image.Render(root);
+                var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
+                using var output=File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,name+(width==850?"":"-wide")+".png"));
+                encoder.Save(output);
+            }
         }
         if(panel.key!=163 || panel.Combo("Mic").SelectedValue==null || panel.Get<ItemsControl>("ModelList").Items.Count!=Packages.Models.Select(m=>m.Title).Distinct().Count() ||
            panel.Get<ItemsControl>("TopicList").Items.Count!=Lexicon.Names.Count)throw new Exception("Invalid UI bindings");
@@ -504,12 +571,14 @@ internal sealed partial class NativePanel : IDisposable
         var detach=panel.FileControl<Button>("Detach");
         if(detach.Visibility!=Visibility.Visible)throw new Exception("No file removal action");
         panel.FileControl<TextBox>("Transcript").Text="Пример";
+        panel.FileControl<Border>("Result").Visibility=Visibility.Visible;
         detach.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,detach));
         panel.Page("Home");
         panel.Page("FilesPage");
         if(panel.mediaPath!=null || panel.FileControl<Button>("Start").IsEnabled ||
            detach.Visibility!=Visibility.Collapsed || panel.FileControl<TextBlock>("Filename").ToolTip!=null ||
-           panel.FileControl<TextBox>("Transcript").Text!="Пример")throw new Exception("File did not detach cleanly");
+           panel.FileControl<Border>("Result").Visibility!=Visibility.Collapsed ||
+           panel.FileControl<TextBox>("Transcript").Text!="")throw new Exception("File did not detach cleanly");
         panel.Page("Words");
         var tile=(Tile)panel.Get<ItemsControl>("ModelList").Items[0];
         using var cts=new CancellationTokenSource();
@@ -521,6 +590,22 @@ internal sealed partial class NativePanel : IDisposable
             throw new Exception("Download blocked settings or search");
         if(panel.Get<Button>("Forget").Visibility!=Visibility.Collapsed)throw new Exception("Missing API key should not offer deletion");
         panel.Page("Controls");
+        panel.Combo("Backend").SelectedIndex=Packages.Nvidia && Packages.Cuda.Installed?1:0;
+        panel.Switch("CursorStatus").IsChecked=true;
+        panel.Save();
+        if(panel.Get<StackPanel>("Controls").Visibility!=Visibility.Visible || !cfg.cursorStatus ||
+            cfg.Active().acceleration!=(Packages.Nvidia && Packages.Cuda.Installed?"cuda":"auto"))
+            throw new Exception("Settings changed device or page");
+        var settingsPath=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Guid.NewGuid().ToString("N")+".json");
+        try
+        {
+            new Settings().Save(settingsPath);
+            cfg.Save(settingsPath);
+            var reloaded=Settings.Load(settingsPath);
+            if(reloaded.Active().acceleration!=cfg.Active().acceleration || !reloaded.cursorStatus)
+                throw new Exception("Device and overlay settings lost after restart");
+        }
+        finally {File.Delete(settingsPath);}
         panel.Switch("Remote").IsChecked=true;
         panel.Combo("Limits").SelectedIndex=0;
         panel.Combo("CloudModel").ItemsSource=new[]{"test/voice","test/file"};

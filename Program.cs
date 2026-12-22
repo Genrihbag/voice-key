@@ -69,7 +69,8 @@ internal sealed class VoiceKey : ApplicationContext
         public readonly Settings cfg;
         public string text="";
         public int written;
-        public bool done, manual, inserting, failed;
+        public bool done, manual, inserting, failed, notified;
+        public bool Pending=>done && !inserting && text.Length>written;
         public Job(Settings cfg){this.cfg=cfg;}
     }
 
@@ -98,7 +99,12 @@ internal sealed class VoiceKey : ApplicationContext
 #endif
             bool saved=false;
             ui.Invoke(new Action(()=>{
+#if NATIVE
+                // In-flight dictations already hold their own settings snapshot.
+                if((hotkey.Down || current!=null) && cfg.key!=hotkey.Key)return;
+#else
                 if(jobs.Any(j=>!j.done) || hotkey.Down)return;
+#endif
                 cfg.Save();
                 settings=cfg;
                 hotkey.Key=cfg.key;
@@ -157,6 +163,7 @@ internal sealed class VoiceKey : ApplicationContext
             try {ui.BeginInvoke(new Action(Open));}catch(InvalidOperationException){}
         },null,Timeout.Infinite,false);
         panel.CanStartFile=()=>!quitting && !hotkey.Down && jobs.All(j=>j.done);
+        panel.CopyPending=()=>CopyRemainder(jobs.FirstOrDefault(j=>j.Pending && j.notified));
         panel.CanUpdate=()=>!quitting && !hotkey.Down && jobs.Count==0 && !delivering && !panel.FileBusy && !panel.Exporting;
         panel.ExitForUpdate=()=>{
             quitting=true;
@@ -195,16 +202,23 @@ internal sealed class VoiceKey : ApplicationContext
     {
         hotkey.Active=jobs.Any(j=>!j.done && !j.cancel.IsCancellationRequested);
 #if NATIVE
-        cursorStatus.Update(settings.cursorStatus && !quitting && !hotkey.Paused,current!=null,jobs.Any(j=>!j.done && !j.cancel.IsCancellationRequested));
+        cursorStatus.Update(settings.cursorStatus && !quitting && !hotkey.Paused,current!=null,hotkey.Active);
 #endif
         foreach(var job in jobs)
         {
-            if(job.manual)continue;
-            job.target.Here();
-            if(job.done && job.written<job.text.Length && !job.inserting &&
-                (job.target.RequiresManual || job.elapsed.Elapsed.TotalSeconds>=120))
+            bool here=job.target.Here();
+            if(job.Pending && (job.target.RequiresManual || job.elapsed.Elapsed.TotalSeconds>=120))
                 job.manual=true;
+            if(job.Pending && !job.notified && !quitting && (!here || job.manual || job.elapsed.Elapsed.TotalSeconds>=3))
+            {
+                job.notified=true;
+                Warn(job.manual?"Текст готов. Скопируйте остаток в VoiceKey.":"Текст готов. Вернитесь в исходное поле или скопируйте остаток в VoiceKey.");
+            }
         }
+#if NATIVE
+        var pending=jobs.FirstOrDefault(j=>j.Pending && j.notified);
+        panel.PendingStatus(pending==null?"":pending.time+" · Текст ждёт вставки");
+#endif
         timer.Enabled=jobs.Any(j=>!j.done || !j.manual || j.elapsed.Elapsed.TotalSeconds<4);
         if(jobs.Count==0 || hotkey.Paused || quitting)
         {
@@ -226,17 +240,19 @@ internal sealed class VoiceKey : ApplicationContext
         else indicator.Hide();
 #endif
     }
+    void CopyRemainder(Job job)
+    {
+        if(job==null || !jobs.Contains(job) || !job.Pending)return;
+        try {Destination.CopyLocal(job.text.Substring(job.written));jobs.Remove(job);Refresh();}
+        catch {Warn("Буфер обмена занят.");}
+    }
     void BuildWaitingMenu()
     {
         waiting.DropDownItems.Clear();
-        foreach(var j in jobs.Where(j=>j.done && !j.inserting && j.text.Length>j.written))
+        foreach(var j in jobs.Where(j=>j.Pending))
         {
             var item=waiting.DropDownItems.Add(j.time+" · скопировать остаток ("+(j.text.Length-j.written)+")");
-            item.Click+=(s,e)=>{
-                if(!jobs.Contains(j)||j.inserting)return;
-                try {Destination.CopyLocal(j.text.Substring(j.written));jobs.Remove(j);Refresh();}
-                catch {Warn("Буфер обмена занят.");}
-            };
+            item.Click+=(s,e)=>CopyRemainder(j);
         }
         waiting.Enabled=waiting.DropDownItems.Count>0;
     }
@@ -253,7 +269,7 @@ internal sealed class VoiceKey : ApplicationContext
     {
         if(current!=null)
         {
-            if(settings.hold?!down:down)
+            if(current.cfg.hold?!down:down)
             {
                 current.stop.Set();
                 current.elapsed.Restart();
@@ -299,12 +315,13 @@ internal sealed class VoiceKey : ApplicationContext
             {
                 j.manual=true;
                 j.written=0;
+                j.notified=true;
                 Warn("Сервер изменил текст. Полная версия доступна в трее.");
             }
             j.text=final?value:j.text+value;
             last=j.text;
 #if NATIVE
-            if(final)panel.Remember(j.text,j.started,"Диктовка");
+            if(final)panel.Remember(j.text,j.started,"Диктовка",j.cfg.Active());
 #endif
             copy.Enabled=last.Length>0;
             Pump();
@@ -367,6 +384,7 @@ internal sealed class VoiceKey : ApplicationContext
                     catch(Exception)
                     {
                         j.manual=true;
+                        j.notified=true;
                         Warn("Не удалось вставить. Забери остаток из меню VoiceKey в трее.");
                     }
                     finally {j.inserting=false;}

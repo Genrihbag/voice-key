@@ -7,6 +7,20 @@
     <WindowChrome CaptionHeight="46" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
   </WindowChrome.WindowChrome>
   <Window.Resources>
+    <Style x:Key="TileList" TargetType="ItemsControl">
+      <Setter Property="Margin" Value="-5,0"/>
+      <Setter Property="ItemsPanel">
+        <Setter.Value><ItemsPanelTemplate>
+          <WrapPanel ItemWidth="{Binding Tag, RelativeSource={RelativeSource AncestorType=ItemsControl}}"/>
+        </ItemsPanelTemplate></Setter.Value>
+      </Setter>
+      <Setter Property="ItemContainerStyle">
+        <Setter.Value><Style TargetType="ContentPresenter">
+          <Setter Property="Margin" Value="5,0"/>
+          <Setter Property="VerticalAlignment" Value="Top"/>
+        </Style></Setter.Value>
+      </Setter>
+    </Style>
     <Style TargetType="TextBlock">
       <Setter Property="TextWrapping" Value="Wrap"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
@@ -117,14 +131,14 @@
         </StackPanel>
       </DockPanel>
     </Border>
-    <DockPanel Grid.Column="1" Margin="26,22,26,18">
+    <DockPanel Name="Workspace" Grid.Column="1" Margin="26,22,26,18" MaxWidth="1320">
       <TextBlock Name="TitleText" DockPanel.Dock="Top" FontSize="27" FontWeight="SemiBold" Margin="0,0,0,18"/>
       <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-        <Button Name="Save" DockPanel.Dock="Right" Content="Применить" Background="#125FCE" Foreground="White"/>
+        <Button Name="Save" DockPanel.Dock="Right" Content="Сохранить" Background="#125FCE" Foreground="White"/>
         <TextBlock Name="Feedback" Margin="0,0,12,0" FontSize="13" Foreground="#415572"/>
       </DockPanel>
       <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid Margin="0,0,5,0">
+        <Grid Name="PageArea" Margin="0,0,5,0">
           <StackPanel Name="FilesPage" Visibility="Collapsed"/>
           <StackPanel Name="HistoryPage" Visibility="Collapsed"/>
           <StackPanel Name="Home">
@@ -184,13 +198,13 @@
             </UniformGrid>
             <TextBlock Name="NoModels" Visibility="Collapsed" Style="{StaticResource Hint}"/>
             <TextBlock Name="LocalHeading" Text="На компьютере" FontWeight="SemiBold" Margin="0,0,0,10"/>
-            <ItemsControl Name="ModelList"/>
+            <ItemsControl Name="ModelList" Style="{StaticResource TileList}"/>
             <StackPanel Name="RouterSection" Visibility="Collapsed">
               <DockPanel Margin="0,4,0,10">
                 <Button Name="RouterConnect" DockPanel.Dock="Right" Content="Подключить"/>
                 <TextBlock Text="OpenRouter · облако" FontWeight="SemiBold"/>
               </DockPanel>
-              <ItemsControl Name="RouterList">
+              <ItemsControl Name="RouterList" Style="{StaticResource TileList}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,9">
@@ -208,6 +222,10 @@
             </StackPanel>
           </StackPanel>
           <StackPanel Name="Controls" Visibility="Collapsed">
+            <Grid Name="SettingsGrid">
+              <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="0"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+              <StackPanel>
             <Border Style="{StaticResource Card}"><StackPanel>
               <TextBlock Text="Общие" FontWeight="SemiBold" Margin="0,0,0,6"/>
               <CheckBox Name="Startup" Content="Запускать в трее при входе в Windows"/>
@@ -236,6 +254,8 @@
               <CheckBox Name="LiveProofreading" Content="Исправлять орфографию и пунктуацию"/>
               <CheckBox Name="Proofreading" Content="Исправлять орфографию и пунктуацию"/>
             </StackPanel></Border>
+              </StackPanel>
+              <StackPanel Grid.Row="1">
             <Border Style="{StaticResource Card}"><StackPanel>
               <TextBlock Text="Устройство" FontWeight="SemiBold"/>
               <ComboBox Name="Backend" AutomationProperties.Name="Ускорение"><ComboBoxItem>Автоматически</ComboBoxItem><ComboBoxItem>Видеокарта · NVIDIA GPU</ComboBoxItem><ComboBoxItem>Процессор · CPU</ComboBoxItem></ComboBox>
@@ -295,6 +315,8 @@
                 </DockPanel>
               </StackPanel>
             </StackPanel></Border>
+              </StackPanel>
+            </Grid>
           </StackPanel>
           <StackPanel Name="Words" Visibility="Collapsed">
             <Border Style="{StaticResource Card}"><StackPanel>
@@ -311,7 +333,7 @@
               <TextBlock Name="Placeholder" IsHitTestVisible="False" Margin="12,4,0,10" Foreground="#61758A" Text="Например, стоматология"/>
             </Grid>
             <TextBlock Name="NoMatches" Visibility="Collapsed" Text="Ничего не найдено" Style="{StaticResource Hint}"/>
-            <ItemsControl Name="TopicList"/>
+            <ItemsControl Name="TopicList" Style="{StaticResource TileList}"/>
           </StackPanel>
           <StackPanel Name="About" Visibility="Collapsed">
             <Border Style="{StaticResource Card}"><StackPanel>
@@ -320,11 +342,25 @@
               <TextBlock Name="UpdateStatus" Style="{StaticResource Hint}"/>
               <Button Name="FetchUpdate" Content="Обновить и перезапустить" HorizontalAlignment="Right" Visibility="Collapsed"/>
             </StackPanel></Border>
-            <Border Style="{StaticResource Card}"><StackPanel>
-              <TextBlock Text="История версий" FontWeight="SemiBold"/>
-              <TextBlock Name="History" Margin="0,8" Text="0.1.5 · Расшифровка файлов, каталог моделей и автоудаление истории."/>
-              <Button Name="Releases" Content="Все версии на GitHub ↗" HorizontalAlignment="Right"/>
-            </StackPanel></Border>
+            <DockPanel Margin="0,0,0,10">
+              <Button Name="Releases" Content="GitHub ↗" DockPanel.Dock="Right" Padding="12,7"/>
+              <TextBlock Text="История версий" FontSize="17" FontWeight="SemiBold"/>
+            </DockPanel>
+            <ItemsControl Name="ReleaseList" Style="{StaticResource TileList}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Style="{StaticResource Card}" Padding="16,14" Margin="0,0,0,10">
+                    <StackPanel>
+                      <DockPanel>
+                        <TextBlock Text="{Binding Date}" DockPanel.Dock="Right" Foreground="#53647A" FontSize="12"/>
+                        <TextBlock Text="{Binding Number}" FontWeight="SemiBold" FontSize="16"/>
+                      </DockPanel>
+                      <TextBlock Text="{Binding Notes}" Margin="0,8,0,0" Foreground="#34435B" TextWrapping="Wrap" LineHeight="21"/>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <TextBlock Style="{StaticResource Hint}" Text="Лицензия · PolyForm Noncommercial 1.0.0"/>
           </StackPanel>
         </Grid>

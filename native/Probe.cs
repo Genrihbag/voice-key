@@ -86,6 +86,8 @@ internal static class Probe
             }
             if(args[2]=="validation")
             {
+                if(!Destination.PlainText(new[]{"UnicodeText","ExcludeClipboardContentFromMonitorProcessing"}) ||
+                    Destination.PlainText(new[]{"UnicodeText","FileDrop"}))throw new Exception("Clipboard format handling");
                 Proofreader.Check();
                 NativePanel.CheckHistory(Packages.Root);
                 OriginalStore.Check(Packages.Root);

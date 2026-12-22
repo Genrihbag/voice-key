@@ -11,6 +11,10 @@
       <DataTemplate>
         <Border Style="{DynamicResource Card}" Padding="15,12" Margin="0,0,0,9">
           <StackPanel>
+            <ComboBox x:Name="Versions" ItemsSource="{Binding}" SelectedIndex="0"
+                      Margin="0,0,0,10" AutomationProperties.Name="Версия расшифровки"/>
+            <StackPanel DataContext="{Binding SelectedItem, ElementName=Versions}">
+            <TextBlock x:Name="Metadata" Text="{Binding Caption}" FontSize="12" Margin="0,0,0,6" Foreground="#53647A" TextWrapping="Wrap" Visibility="Collapsed"/>
             <DockPanel>
               <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
                 <Button Name="Copy" ToolTip="Скопировать текст" AutomationProperties.Name="Скопировать текст"
@@ -36,7 +40,7 @@
                       <Path x:Name="Arrow" Stroke="#174EA8" StrokeThickness="1.6" Data="M0,0 L5,5 10,0"
                             VerticalAlignment="Center" Margin="0,0,10,0"/>
                       <StackPanel>
-                        <TextBlock Text="{Binding Caption}" FontSize="13" Foreground="#53647A"/>
+                        <TextBlock Text="{Binding Source}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
                         <TextBlock x:Name="Preview" Text="{Binding Preview}" Margin="0,4,0,0"
                                    TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
                       </StackPanel>
@@ -62,9 +66,14 @@
               </ToggleButton>
             </DockPanel>
             <TextBlock x:Name="Full" Visibility="Collapsed" TextWrapping="Wrap" Margin="20,7,0,2"/>
+            </StackPanel>
           </StackPanel>
         </Border>
         <DataTemplate.Triggers>
+          <DataTrigger Binding="{Binding Length}" Value="1">
+            <Setter TargetName="Versions" Property="Visibility" Value="Collapsed"/>
+            <Setter TargetName="Metadata" Property="Visibility" Value="Visible"/>
+          </DataTrigger>
           <Trigger SourceName="Expand" Property="IsChecked" Value="True">
             <Setter TargetName="Full" Property="Text" Value="{Binding Text}"/>
             <Setter TargetName="Full" Property="Visibility" Value="Visible"/>

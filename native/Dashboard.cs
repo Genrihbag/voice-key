@@ -12,6 +12,15 @@ internal sealed partial class NativePanel
     bool switchingModel,readingVram;
     DateTime nextVram;
     long lastIdle,lastTotal;
+    public Action CopyPending;
+    string pendingLabel="";
+    public void PendingStatus(string message)
+    {
+        pendingLabel=message;
+        if(dashboard==null)return;
+        Dash<Border>("Pending").Visibility=message==""?Visibility.Collapsed:Visibility.Visible;
+        Dash<TextBlock>("PendingLabel").Text=message;
+    }
     T Dash<T>(string name) where T:class => (T)dashboard.FindName(name);
 
     void InitDashboard()
@@ -19,6 +28,8 @@ internal sealed partial class NativePanel
         using var stream=typeof(NativePanel).Assembly.GetManifestResourceStream("dashboard");
         dashboard=(StackPanel)XamlReader.Load(stream);
         Get<StackPanel>("DashboardHost").Children.Add(dashboard);
+        Dash<Button>("CopyPending").Click+=(s,e)=>CopyPending?.Invoke();
+        PendingStatus(pendingLabel);
         var picker=Dash<ComboBox>("QuickModel");
         picker.DropDownOpened+=(s,e)=>{
             picker.Items.Clear();

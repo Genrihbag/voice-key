@@ -109,6 +109,8 @@ public static class OriginalStore
         File.Delete(ArchivePath(folder,id));
     }
 
+    public static bool Exists(string folder,string id)=>File.Exists(ArchivePath(folder,id));
+
     public static void Check(string tempDirectory)
     {
         string folder=Path.Combine(tempDirectory,Guid.NewGuid().ToString("N"));

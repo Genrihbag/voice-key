@@ -1,6 +1,9 @@
 <StackPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
             Background="Transparent" AllowDrop="True">
-  <Border Style="{DynamicResource Card}">
+  <Grid Name="MediaGrid">
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="0"/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <Border Style="{DynamicResource Card}" VerticalAlignment="Top">
     <StackPanel>
       <DockPanel>
         <Button Name="ModelsLink" DockPanel.Dock="Right" Content="Скачать модель" Background="Transparent" Padding="8,5"/>
@@ -35,6 +38,7 @@
       </DockPanel>
     </StackPanel>
   </Border>
+  <Grid Grid.Row="1">
   <Border Name="Result" Style="{DynamicResource Card}" Visibility="Collapsed">
     <StackPanel>
       <DockPanel>
@@ -47,4 +51,6 @@
                MinHeight="90" MaxHeight="240" Margin="0,8,0,0" AutomationProperties.Name="Текст расшифровки"/>
     </StackPanel>
   </Border>
+  </Grid>
+  </Grid>
 </StackPanel>

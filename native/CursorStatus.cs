@@ -18,6 +18,9 @@ internal sealed class CursorStatus : IDisposable
     StackPanel signal;
     DispatcherTimer timer;
     bool disposed;
+    System.Drawing.Point? lastPoint;
+    string requested="";
+    bool queued;
 
     void Create()
     {
@@ -34,16 +37,18 @@ internal sealed class CursorStatus : IDisposable
                 Background=new SolidColorBrush(Color.FromArgb(245,76,45,144))}};
         var hwnd=new WindowInteropHelper(window).EnsureHandle();
         SetWindowLong(hwnd,GWL_EXSTYLE,GetWindowLong(hwnd,GWL_EXSTYLE)|WS_EX_NOACTIVATE|WS_EX_TRANSPARENT);
-        timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(33)};
+        timer=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(50)};
         timer.Tick+=(s,e)=>Follow();
     }
 
     void Follow()
     {
         var point=Forms.Cursor.Position;
-        var screen=Forms.Screen.FromPoint(point).WorkingArea;
+        if(lastPoint==point)return;
         var target=PresentationSource.FromVisual(window)?.CompositionTarget;
         if(target==null)return;
+        lastPoint=point;
+        var screen=Forms.Screen.FromPoint(point).WorkingArea;
         var transform=target.TransformFromDevice;
         var anchor=transform.Transform(new Point(point.X,point.Y));
         var tl=transform.Transform(new Point(screen.Left,screen.Top));
@@ -58,14 +63,27 @@ internal sealed class CursorStatus : IDisposable
     public void Update(bool enabled,bool recording,bool processing)
     {
         if(disposed)return;
-        if(!enabled || (!recording && !processing))
+        string text=!enabled?"":recording?"Запись":processing?"Обработка":"";
+        if(requested==text)return;
+        requested=text;
+        if(queued)return;
+        queued=true;
+        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background,new Action(Render));
+    }
+
+    void Render()
+    {
+        queued=false;
+        if(disposed)return;
+        var text=requested;
+        if(text=="")
         {
             timer?.Stop();
             if(window!=null && window.IsVisible)window.Hide();
             return;
         }
         if(window==null)Create();
-        string text=recording?"Запись":"Обработка";
+        bool recording=text=="Запись";
         if(label.Text!=text)
         {
             label.Text=text;
@@ -76,6 +94,7 @@ internal sealed class CursorStatus : IDisposable
                 signal.Children.Add(new Border {Background=mint,Width=recording?2:4,Height=height,
                     CornerRadius=new CornerRadius(2),Margin=new Thickness(1,0,1,0),VerticalAlignment=VerticalAlignment.Center});
         }
+        lastPoint=null;
         Follow();
         if(!window.IsVisible)window.Show();
         timer.Start();

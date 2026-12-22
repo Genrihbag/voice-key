@@ -126,10 +126,11 @@ internal sealed class Settings
     public int device { get; set; }=-1;
     public string output { get; set; }="paste";
     public Profile Active() => profiles[current];
-    public static Settings Load()
+    public static Settings Load(string path=null)
     {
-        if (!File.Exists(FileName)) return new Settings();
-        var value=new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(FileName));
+        path=path??FileName;
+        if (!File.Exists(path)) return new Settings();
+        var value=new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(path));
 #if NATIVE
         if (!Hotkey.Valid(value.key))value.key=163;
         if(!value.profiles.TryGetValue("Локально",out var local) || local.url!=Profile.Local)
@@ -144,12 +145,13 @@ internal sealed class Settings
         value.Active().Validate();
         return value;
     }
-    public void Save()
+    public void Save(string path=null)
     {
-        Directory.CreateDirectory(Folder);
-        var tmp=FileName+".tmp";
+        path=path??FileName;
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        var tmp=path+".tmp";
         File.WriteAllText(tmp,new JavaScriptSerializer().Serialize(this));
-        if (File.Exists(FileName)) File.Replace(tmp,FileName,null);
-        else File.Move(tmp,FileName);
+        if (File.Exists(path)) File.Replace(tmp,path,null);
+        else File.Move(tmp,path);
     }
 }
