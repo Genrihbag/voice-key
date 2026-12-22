@@ -49,6 +49,7 @@ internal sealed class VoiceKey : ApplicationContext
     readonly EventWaitHandle showEvent=new EventWaitHandle(false,EventResetMode.AutoReset,ShowEvent);
     readonly RegisteredWaitHandle showListener;
     readonly NativePanel panel;
+    readonly CursorStatus cursorStatus=new CursorStatus();
 #else
     readonly WebPanel panel;
 #endif
@@ -63,7 +64,8 @@ internal sealed class VoiceKey : ApplicationContext
         public readonly CancellationTokenSource cancel=new CancellationTokenSource();
         public readonly ManualResetEvent stop=new ManualResetEvent(false);
         public readonly Stopwatch elapsed=Stopwatch.StartNew();
-        public readonly string time=DateTime.Now.ToString("HH:mm:ss");
+        public readonly DateTime started=DateTime.Now;
+        public string time=>started.ToString("HH:mm:ss");
         public readonly Settings cfg;
         public string text="";
         public int written;
@@ -84,7 +86,7 @@ internal sealed class VoiceKey : ApplicationContext
     string last="";
     bool quitting;
 
-    VoiceKey()
+    VoiceKey(bool background)
     {
         ui.CreateControl();
         signal.Load();
@@ -109,7 +111,11 @@ internal sealed class VoiceKey : ApplicationContext
             if(!saved)throw new ArgumentException("Сначала заверши диктовку.");
         },()=>status);
         var menu=new ContextMenuStrip();
+#if NATIVE
+        menu.Items.Add("Настройки VoiceKey",null,(s,e)=>OpenSettings(true));
+#else
         menu.Items.Add("Настройки VoiceKey",null,(s,e)=>Open());
+#endif
         var pause=new ToolStripMenuItem("Приостановить"){CheckOnClick=true};
         pause.CheckedChanged+=(s,e)=>{
             hotkey.Paused=pause.Checked;
@@ -118,9 +124,9 @@ internal sealed class VoiceKey : ApplicationContext
         };
         menu.Items.Add(pause);
         copy.Enabled=false;
-        copy.Click+=(s,e)=>{try {Clipboard.SetText(last);} catch {Warn("Буфер обмена занят.");}};
+        copy.Click+=(s,e)=>{try {Destination.CopyLocal(last);} catch {Warn("Буфер обмена занят.");}};
         menu.Items.Add(copy);
-        review.Click+=(s,e)=>{try {Clipboard.SetText((string)review.Tag);} catch {Warn("Буфер обмена занят.");}};
+        review.Click+=(s,e)=>{try {Destination.CopyLocal((string)review.Tag);} catch {Warn("Буфер обмена занят.");}};
         menu.Items.Add(review);
         menu.Items.Add(waiting);
         menu.Opening+=(s,e)=>BuildWaitingMenu();
@@ -150,20 +156,26 @@ internal sealed class VoiceKey : ApplicationContext
         showListener=ThreadPool.RegisterWaitForSingleObject(showEvent,(s,t)=>{
             try {ui.BeginInvoke(new Action(Open));}catch(InvalidOperationException){}
         },null,Timeout.Infinite,false);
-        panel.CanUpdate=()=>!quitting && !hotkey.Down && jobs.Count==0 && !delivering;
+        panel.CanStartFile=()=>!quitting && !hotkey.Down && jobs.All(j=>j.done);
+        panel.CanUpdate=()=>!quitting && !hotkey.Down && jobs.Count==0 && !delivering && !panel.FileBusy && !panel.Exporting;
         panel.ExitForUpdate=()=>{
             quitting=true;
             ui.BeginInvoke(new Action(ExitThread));
         };
-        ui.BeginInvoke(new Action(Open));
+        if(!background)ui.BeginInvoke(new Action(Open));
 #else
         if(!File.Exists(Path.Combine(Settings.Folder,"settings.json"))) ui.BeginInvoke(new Action(Open));
 #endif
     }
 
-    void Open()
+    void Open()=>OpenSettings(false);
+    void OpenSettings(bool settingsPage)
     {
+#if NATIVE
+        try {panel.Open(settingsPage);}
+#else
         try {panel.Open();}
+#endif
         catch(Exception e){Warn("Не удалось открыть настройки: "+e.Message);}
     }
     void State(string message,Icon icon)
@@ -182,6 +194,9 @@ internal sealed class VoiceKey : ApplicationContext
     void Refresh()
     {
         hotkey.Active=jobs.Any(j=>!j.done && !j.cancel.IsCancellationRequested);
+#if NATIVE
+        cursorStatus.Update(settings.cursorStatus && !quitting && !hotkey.Paused,current!=null,jobs.Any(j=>!j.done && !j.cancel.IsCancellationRequested));
+#endif
         foreach(var job in jobs)
         {
             if(job.manual)continue;
@@ -219,7 +234,7 @@ internal sealed class VoiceKey : ApplicationContext
             var item=waiting.DropDownItems.Add(j.time+" · скопировать остаток ("+(j.text.Length-j.written)+")");
             item.Click+=(s,e)=>{
                 if(!jobs.Contains(j)||j.inserting)return;
-                try {Clipboard.SetText(j.text.Substring(j.written));jobs.Remove(j);Refresh();}
+                try {Destination.CopyLocal(j.text.Substring(j.written));jobs.Remove(j);Refresh();}
                 catch {Warn("Буфер обмена занят.");}
             };
         }
@@ -249,6 +264,7 @@ internal sealed class VoiceKey : ApplicationContext
         }
         if(!down || quitting || hotkey.Paused)return;
 #if NATIVE
+        if(panel.FileBusy){Warn("Дождитесь окончания обработки файла.");return;}
         if(!Packages.Ready(settings.Active())){Warn("Открой VoiceKey и скачай модель.");Open();return;}
 #endif
         if(jobs.Count>=8){Warn("Очередь заполнена. Забери готовые тексты из трея.");return;}
@@ -287,13 +303,24 @@ internal sealed class VoiceKey : ApplicationContext
             }
             j.text=final?value:j.text+value;
             last=j.text;
+#if NATIVE
+            if(final)panel.Remember(j.text,j.started,"Диктовка");
+#endif
             copy.Enabled=last.Length>0;
             Pump();
         }
         try
         {
-            await Task.Run(()=>Speech.Run(j.cfg.Active(),Capture,j.stop,
-                (text,final,alternative)=>ui.Invoke(new Action(()=>Publish(text,final,alternative))),token,turn));
+#if NATIVE
+            bool correct=j.cfg.Active().protocol=="ws"?j.cfg.liveProofreading:j.cfg.proofreading;
+            var correction=correct?new Proofreader.Stream():null;
+#endif
+            await Task.Run(()=>Speech.Run(j.cfg.Active(),Capture,j.stop,(text,final,alternative)=>{
+#if NATIVE
+                if(correction!=null)text=correction.Push(text,final);
+#endif
+                ui.Invoke(new Action(()=>Publish(text,final,alternative)));
+            },token,turn));
         }
         catch(Exception e)
         {
@@ -366,13 +393,16 @@ internal sealed class VoiceKey : ApplicationContext
 #if NATIVE
         showListener.Unregister(null);
         showEvent.Dispose();
+        cursorStatus.Dispose();
+        panel.Dispose();
         Engine.Close();
 #endif
 #if !NATIVE
         indicator.Dispose();
+        panel.Dispose();
 #endif
         timer.Dispose();microphone.Dispose();
-        hotkey.Dispose();panel.Dispose();tray.Visible=false;tray.Dispose();
+        hotkey.Dispose();tray.Visible=false;tray.Dispose();
         signal.Dispose();idle.Dispose();recording.Dispose();processing.Dispose();ui.Dispose();
         base.ExitThreadCore();
     }
@@ -383,10 +413,12 @@ internal sealed class VoiceKey : ApplicationContext
         try
         {
             if(args.Length>0 && args[0]=="--check")return Probe.Run(args);
+            bool background=args.Length==1 && args[0]=="--startup";
             using var mutex=new Mutex(true,@"Local\VoiceKey-Dictation",out bool first);
             if(!first)
             {
 #if NATIVE
+                if(background)return 0;
                 if(EventWaitHandle.TryOpenExisting(ShowEvent,out var existing))
                 {
                     using(existing)existing.Set();
@@ -398,7 +430,7 @@ internal sealed class VoiceKey : ApplicationContext
             }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new VoiceKey());
+            Application.Run(new VoiceKey(background));
             return 0;
         }
         catch(Exception e)

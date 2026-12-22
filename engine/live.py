@@ -3,8 +3,7 @@ import audioop
 import base64
 import hmac
 import io
-import re
-from difflib import SequenceMatcher
+from transcript import clean_tail, confirmed, marks, new_words, punctuation
 from pathlib import Path
 import threading
 import wave
@@ -15,23 +14,7 @@ from terms import normalize
 
 MODELS = ("whisper-progressive", "whisper-final", "large-v3-turbo")
 PROMPT = "React, Docker Compose, TypeScript, nginx, API, GitHub, WebStorm, Redis, PostgreSQL, Proxmox, DentBoard, OpenCode, Whisper."
-marks = ".,!?…;:"
 lock = threading.Lock()
-credit = re.compile(
-    r"(?<!\w)субтитры\s+(?:с?делал|создал|создавал)\s*[:—-]?\s*"
-    r"(?:dima\s*torzok|дима\s*т[ао]р(?:а?з|ж)ок)\b[.!…]*", re.I)
-outro = re.compile(
-    r"(?:^|(?<=[.!?…])\s+)(?:продолжение следует|спасибо за просмотр|"
-    r"подписывайтесь на (?:наш |мой )?канал|субтитры (?:создавал|создал|сделал))"
-    r"(?:[.!?…]+)?$", re.I)
-
-
-def clean_tail(text, uncertain):
-    text = " ".join(credit.sub("",text).split())
-    match = outro.search(text)
-    if match and (uncertain or text.endswith(("...", "…"))):
-        return text[:match.start()].rstrip()
-    return text
 
 
 def has_voice(pcm):
@@ -62,51 +45,6 @@ def decode(audio):
 async def recognize(pcm):
     audio = np.frombuffer(pcm, dtype="<i2").astype("float32") / 32768
     return (await asyncio.to_thread(decode, audio)).split()
-
-
-def punctuation(text):
-    return text[len(text.rstrip(marks)):]
-
-
-def new_words(previous, revised):
-    if len(revised) <= len(previous):
-        return None
-    before = [w.casefold().strip(marks) for w in previous]
-    after = [w.casefold().strip(marks) for w in revised]
-    if before != after[:len(before)]:
-        anchor = before[-3:]
-        if len(anchor)<3 or not all(anchor) or [i for i in range(len(after)-2) if after[i:i+3]==anchor] != [len(before)-3]:
-            return None
-    suffix = revised[len(previous):]
-    return suffix if any(c.isalnum() for word in suffix for c in word) else None
-
-
-def confirmed(sent, previous, current, final):
-    # Never retype a prefix already pasted, even when the last pass changes it.
-    prefix = [w.casefold().strip(marks) for w in sent]
-    latest = [w.casefold().strip(marks) for w in current]
-    start = len(sent)
-    if latest[:start] != prefix:
-        if not final:
-            return []
-        matches = SequenceMatcher(None,prefix,latest,autojunk=False).get_matching_blocks()
-        if len(matches)>1:
-            a,b,n = matches[-2]
-            start = b+len(sent)-a
-    if final:
-        return current[start:]
-    end = start
-    if previous[:start] != current[:start]:
-        return []
-    while end < min(len(previous),len(current))-1 and previous[end] == current[end]:
-        end += 1
-    # A subtitle-like ending may still be incomplete; wait for its context.
-    for i in range(start,end):
-        if latest[i] in ("продолжение","спасибо","подписывайтесь","субтитры") and (i==0 or punctuation(current[i-1])):
-            if (latest[i]=="субтитры" and len(current)-i<=4) or len(current)-i<=2 or outro.fullmatch(" ".join(current[i:])):
-                end = i
-                break
-    return current[start:end]
 
 
 @web.middleware

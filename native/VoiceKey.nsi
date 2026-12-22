@@ -14,11 +14,11 @@ OutFile "${SETUP_OUT}"
 InstallDir "$LOCALAPPDATA\Programs\VoiceKey"
 InstallDirRegKey HKCU "${UNKEY}" "InstallLocation"
 SetCompressor /SOLID lzma
-BrandingText "VoiceKey · 0.1.3"
-VIProductVersion "0.1.3.0"
+BrandingText "VoiceKey · 0.1.4"
+VIProductVersion "0.1.4.0"
 VIAddVersionKey "ProductName" "VoiceKey"
 VIAddVersionKey "FileDescription" "VoiceKey Setup"
-VIAddVersionKey "FileVersion" "0.1.3"
+VIAddVersionKey "FileVersion" "0.1.4"
 VIAddVersionKey "LegalCopyright" "VoiceKey"
 !define MUI_WELCOMEPAGE_TITLE "Установка VoiceKey"
 !define MUI_WELCOMEPAGE_TEXT "Голосовой ввод для Windows x64.$\r$\n$\r$\nВыберите модель при первом запуске. VoiceKey загрузит движок с GitHub и модель с Hugging Face. После загрузки для локальной диктовки интернет не нужен."
@@ -100,7 +100,7 @@ Section
   SetRegView 64
   WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "VoiceKey"
-  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "0.1.3"
+  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "0.1.4"
   WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\VoiceKey.exe"
   WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNKEY}" "NoModify" 1
@@ -131,6 +131,7 @@ Section "Uninstall"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   DeleteRegKey HKCU "${UNKEY}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "VoiceKeyNative"
   IfSilent keepData
   MessageBox MB_YESNO|MB_DEFBUTTON2 "Удалить также скачанные модели, движок, словари и настройки VoiceKey?" /SD IDNO IDYES removeData IDNO keepData
   removeData:

@@ -1,0 +1,65 @@
+<StackPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <StackPanel.Resources>
+    <Style TargetType="ProgressBar">
+      <Setter Property="Height" Value="7"/>
+      <Setter Property="Margin" Value="0,6,0,0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ProgressBar">
+            <Border Name="PART_Track" CornerRadius="4" Background="#EBEFF6">
+              <Border Name="PART_Indicator" CornerRadius="4" HorizontalAlignment="Left"
+                      Background="{TemplateBinding Foreground}"/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </StackPanel.Resources>
+  <Border Style="{DynamicResource Card}" Padding="18,12" Margin="0,0,0,10">
+    <StackPanel>
+      <TextBlock Text="Активная модель" Style="{DynamicResource Hint}" Margin="0"/>
+      <TextBlock Name="ModelTitle" FontSize="20" FontWeight="SemiBold" Margin="0,2,0,0"
+                 TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Name="ModelState" Style="{DynamicResource Hint}" Margin="0,3,0,12"/>
+      <Grid>
+        <ComboBox Name="QuickModel" Margin="0" AutomationProperties.Name="Переключить локальную модель"/>
+        <TextBlock Text="Выбрать установленную модель" Margin="12,0,36,0" IsHitTestVisible="False"
+                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+      </Grid>
+    </StackPanel>
+  </Border>
+  <Border Style="{DynamicResource Card}" Padding="18,12" Margin="0,0,0,10">
+    <StackPanel>
+      <TextBlock Text="Нагрузка на систему" FontWeight="SemiBold" FontSize="16"/>
+      <DockPanel Margin="0,10,0,0">
+        <TextBlock Name="CpuValue" DockPanel.Dock="Right" FontWeight="SemiBold" Text="—"/>
+        <TextBlock Text="Процессор" Style="{DynamicResource Hint}" Margin="0"/>
+      </DockPanel>
+      <ProgressBar Name="CpuBar" Foreground="#2874DC" AutomationProperties.Name="Загрузка процессора"/>
+      <DockPanel Margin="0,10,0,0">
+        <TextBlock Name="RamValue" DockPanel.Dock="Right" FontWeight="SemiBold" Text="—"/>
+        <TextBlock Text="Оперативная память" Style="{DynamicResource Hint}" Margin="0"/>
+      </DockPanel>
+      <ProgressBar Name="RamBar" Foreground="#7653CF" AutomationProperties.Name="Занято оперативной памяти"/>
+      <DockPanel Margin="0,10,0,0">
+        <TextBlock Name="VramValue" DockPanel.Dock="Right" FontWeight="SemiBold" Text="—"/>
+        <TextBlock Text="Видеопамять" Style="{DynamicResource Hint}" Margin="0"/>
+      </DockPanel>
+      <ProgressBar Name="VramBar" Foreground="#0B9485" AutomationProperties.Name="Занято видеопамяти"/>
+      <TextBlock Name="Advice" Style="{DynamicResource Hint}" Margin="0,14,0,0"/>
+    </StackPanel>
+  </Border>
+  <Border Style="{DynamicResource Card}" Padding="18,12" Margin="0,0,0,8">
+    <StackPanel>
+      <DockPanel>
+        <Border Background="#EEEAFE" Padding="12,7" CornerRadius="8" Margin="0,0,14,0" VerticalAlignment="Center">
+          <TextBlock Name="Keys" Foreground="#49318D" FontWeight="SemiBold" FontSize="16"/>
+        </Border>
+        <TextBlock Name="HowTo" FontWeight="SemiBold"/>
+      </DockPanel>
+      <Button Name="TryVoice" Content="Проверить диктовку" Margin="0,13,0,0"
+              Background="#185DCA" Foreground="White"/>
+    </StackPanel>
+  </Border>
+</StackPanel>

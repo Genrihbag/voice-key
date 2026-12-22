@@ -16,7 +16,11 @@ internal sealed partial class NativePanel : IDisposable
     readonly Func<Settings> read;
     readonly Action<Settings> apply;
     readonly Func<string> status;
-    readonly string[] pages={"Home","Models","Controls","Words","Api","About"};
+    readonly string[] pages={"Home","FilesPage","HistoryPage","Models","Words","Controls","About"};
+    const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+    const string StartupName="VoiceKeyNative";
+    static string StartupCommand=>"\""+Forms.Application.ExecutablePath+"\" --startup";
+    bool startup;
     readonly string[] backends={"auto","cuda","cpu"},outputs={"paste","shift","type"};
     Window window;
     Window flyout;
@@ -42,9 +46,10 @@ internal sealed partial class NativePanel : IDisposable
         Get<Button>("Key").Content=Hotkey.Describe(key);
     }
 
-    public void Open()
+    public void Open(bool settings=false)
     {
         if(window==null)Create();
+        if(settings)Page("Controls");
         window.Show();
         if(window.WindowState==WindowState.Minimized)window.WindowState=WindowState.Normal;
         window.Activate();
@@ -99,6 +104,26 @@ internal sealed partial class NativePanel : IDisposable
         Combo("Limits").SelectedIndex=local.budget>=0 && local.budget<=2?local.budget:1;
         Combo("GestureMode").SelectedIndex=cfg.hold?0:1;
         Switch("Sound").IsChecked=cfg.sounds;
+        Switch("CursorStatus").IsChecked=cfg.cursorStatus;
+        Switch("Proofreading").IsChecked=cfg.proofreading;
+        Switch("LiveProofreading").IsChecked=cfg.liveProofreading;
+        Combo("Mode").SelectionChanged+=(s,e)=>ModeHint();
+        Get<RadioButton>("QuickLive").Click+=(s,e)=>QuickMode(true);
+        Get<RadioButton>("QuickFinal").Click+=(s,e)=>QuickMode(false);
+        InitDashboard();
+        InitFiles();
+        InitHistory();
+        try
+        {
+            using var run=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey);
+            startup=string.Equals(run?.GetValue(StartupName) as string,StartupCommand,StringComparison.OrdinalIgnoreCase);
+            Switch("Startup").IsChecked=startup;
+        }
+        catch(Exception ex) when(ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is IOException)
+        {
+            Switch("Startup").IsEnabled=false;
+            Switch("Startup").ToolTip="Нет доступа к автозапуску Windows.";
+        }
         Input("Dictionary").Text=local.dictionary;
         InitCatalog();
         InitUpdates();
@@ -126,9 +151,12 @@ internal sealed partial class NativePanel : IDisposable
     {
         foreach(string page in pages)Get<StackPanel>(page).Visibility=page==name?Visibility.Visible:Visibility.Collapsed;
         var tab=Get<RadioButton>(name+"Tab");
-        tab.IsChecked=true;
+        if(tab.IsChecked!=true){tab.IsChecked=true;return;}
         Label("TitleText",tab.Content.ToString());
-        Get<Button>("Save").Visibility=name=="About"?Visibility.Collapsed:Visibility.Visible;
+        Get<Button>("Save").Visibility=name=="Words" || name=="Controls"?Visibility.Visible:Visibility.Collapsed;
+        if(name=="Home")RefreshDashboard();
+        if(name=="FilesPage")ShowFiles();
+        if(name=="HistoryPage")ShowHistory();
         Label("Feedback","");
         Get<ScrollViewer>("Scroll").ScrollToTop();
     }
@@ -136,6 +164,28 @@ internal sealed partial class NativePanel : IDisposable
     bool Cloud=>Switch("Remote").IsChecked==true && ProviderId!="API";
     string ProviderUrl=>ProviderId=="OpenRouter"?Providers.OpenRouter:ProviderId=="Hugging Face"?Providers.HuggingFace:Input("Url").Text.Trim().TrimEnd('/');
     int catalogRequest;
+    void ModeHint()
+    {
+        bool live=!Cloud && Combo("Mode").SelectedIndex==0;
+        Switch("LiveProofreading").Visibility=live?Visibility.Visible:Visibility.Collapsed;
+        Switch("Proofreading").Visibility=live?Visibility.Collapsed:Visibility.Visible;
+        Label("ModeHint",live?"Текст появляется по ходу речи. Исправления применяются до вставки каждого фрагмента.":
+            "Весь текст вставляется за один раз. Для проверки доступна вся фраза.");
+    }
+    void QuickMode(bool live)
+    {
+        try
+        {
+            var next=Snapshot();
+            if(Providers.Supported(next.Active().url))return;
+            next.Active().protocol=next.profiles["Локально"].protocol=live?"ws":"http";
+            apply(next);
+            Combo("Mode").SelectedIndex=live?0:1;
+            Label("Feedback","");
+        }
+        catch(Exception ex){Label("Feedback",ex.Message);}
+        finally {State();}
+    }
     void RemoteFields()
     {
         Get<StackPanel>("RemoteFields").Visibility=Switch("Remote").IsChecked==true?Visibility.Visible:Visibility.Collapsed;
@@ -143,6 +193,7 @@ internal sealed partial class NativePanel : IDisposable
         Get<DockPanel>("CloudModels").Visibility=Get<TextBlock>("CloudNote").Visibility=Cloud?Visibility.Visible:Visibility.Collapsed;
         Combo("Mode").Visibility=Cloud?Visibility.Collapsed:Visibility.Visible;
         Label("ModeLabel",Cloud?"Final · после диктовки":"Вставка");
+        ModeHint();
     }
     void SelectProvider()
     {
@@ -157,7 +208,7 @@ internal sealed partial class NativePanel : IDisposable
         Combo("CloudModel").SelectedIndex=p==null?-1:0;
         RemoteFields();KeyState();
         Label("CloudNote","Текст после остановки записи.");
-        if(Cloud && window.IsVisible)RefreshCloud();
+        if(Cloud && window.IsVisible && hotkey!=null)RefreshCloud();
     }
     async void RefreshCloud()
     {
@@ -228,17 +279,16 @@ internal sealed partial class NativePanel : IDisposable
         if(hardware!=Packages.HardwareInfo || device!=Engine.Device)Models();
         var p=read().Active();
         bool ready=Packages.Ready(p);
-        Label("State",ready?status():"Нужна модель");
-        string title=p.url!=Profile.Local?read().current+" · "+p.model:!ready?"Скачайте модель":Engine.Status=="Ожидание"?
-            Packages.Model(p).Title+" · "+(Packages.UseGpu(p)?"GPU":"CPU"):Engine.Status;
-        Label("Engine",title);
-        Label("DeviceStatus",title);
+        var active=FileBusy && files!=null?Packages.Models.FirstOrDefault(m=>m.Id==SelectedFileModel):null;
+        string backend=string.IsNullOrEmpty(device)?(Packages.UseGpu(p)?"GPU":"CPU"):device.StartsWith("GPU")?"GPU":"CPU";
+        Label("Engine",active!=null?active.Title+"\n"+backend:p.url!=Profile.Local?read().current+" · "+p.model:
+            ready?Packages.Model(p).Title+"\n"+backend:"");
+        Get<Border>("QuickModes").Visibility=Providers.Supported(p.url)?Visibility.Collapsed:Visibility.Visible;
+        Get<RadioButton>(p.protocol=="ws"?"QuickLive":"QuickFinal").IsChecked=true;
+        if(Get<StackPanel>("Home").Visibility==Visibility.Visible)RefreshDashboard();
     }
     void Refresh()
     {
-        var cfg=read();
-        Label("Shortcut",(cfg.hold?"Удерживайте ":"Нажмите ")+Hotkey.Describe(cfg.key));
-        Label("Gesture",cfg.hold?"Отпустите для остановки":"Повторное нажатие остановит запись");
         Models();
         Topics();
     }
@@ -250,7 +300,10 @@ internal sealed partial class NativePanel : IDisposable
             var next=new Settings {
                 key=this.key,device=int.Parse((string)Combo("Mic").SelectedValue),
                 output=outputs[Combo("Output").SelectedIndex],sounds=Switch("Sound").IsChecked==true,
-                hold=Combo("GestureMode").SelectedIndex==0
+                hold=Combo("GestureMode").SelectedIndex==0,
+                keepHistory=Switch("KeepHistory").IsChecked==true,fileModel=cfg.fileModel,
+                liveProofreading=Switch("LiveProofreading").IsChecked==true,
+                proofreading=Switch("Proofreading").IsChecked==true,cursorStatus=Switch("CursorStatus").IsChecked==true
             };
             var local=next.Active();
             local.acceleration=backends[Combo("Backend").SelectedIndex];
@@ -278,10 +331,27 @@ internal sealed partial class NativePanel : IDisposable
             else
             {
                 if(Packages.Model(local)!=Packages.Giga && local.acceleration=="cuda" && (!Packages.Nvidia || !Packages.Cuda.Installed))
-                {Page("Models");throw new ArgumentException(Packages.Nvidia?"Скачайте ускорение NVIDIA.":"Видеокарта NVIDIA не обнаружена.");}
+                {Page("Controls");throw new ArgumentException(Packages.Nvidia?"Скачайте ускорение NVIDIA.":"Видеокарта NVIDIA не обнаружена.");}
             }
             apply(next);
             Get<PasswordBox>("Password").Clear();KeyState();
+            bool enabled=Switch("Startup").IsChecked==true;
+            if(enabled!=startup)
+            {
+                try
+                {
+                    if(enabled && StartupCommand.Length>260)throw new IOException("Слишком длинный путь к VoiceKey.");
+                    using var run=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey);
+                    if(enabled)run.SetValue(StartupName,StartupCommand);
+                    else run.DeleteValue(StartupName,false);
+                    startup=enabled;
+                }
+                catch(Exception ex)
+                {
+                    Switch("Startup").IsChecked=startup;
+                    throw new IOException("Не удалось изменить автозапуск: "+ex.Message,ex);
+                }
+            }
             Refresh();State();Page("Home");Label("Feedback","Настройки сохранены");
         }
         catch(Exception e){Label("Feedback",e.Message);}
@@ -308,7 +378,9 @@ internal sealed partial class NativePanel : IDisposable
             var content=new DockPanel();
             content.Children.Add(new TextBlock{Text=glyph,FontFamily=new FontFamily("Segoe MDL2 Assets"),Width=30,VerticalAlignment=VerticalAlignment.Center});
             content.Children.Add(title);
-            var button=new Button{Content=content,IsEnabled=item.Enabled};
+            var button=new Button{Content=content,IsEnabled=item.Enabled,
+                BorderBrush=label=="Выход"?Brushes.Firebrick:label=="Приостановить"?Brushes.DarkGoldenrod:
+                    label=="Продолжить"?Brushes.SeaGreen:Brushes.RoyalBlue};
             button.Click+=(s,e)=>{popup.Close();item.PerformClick();};
             rows.Children.Add(button);
         }
@@ -349,6 +421,14 @@ internal sealed partial class NativePanel : IDisposable
         var cfg=new Settings();
         using var panel=new NativePanel(null,()=>cfg,next=>cfg=next,()=>"Проверка");
         panel.Create();
+        panel.ReadSystemLoad();
+        panel.ReadSystemLoad();
+        if(panel.Dash<ProgressBar>("RamBar").Value<=0)throw new Exception("Memory meter");
+        panel.QuickMode(false);
+        if(cfg.Active().protocol!="http" || panel.Combo("Mode").SelectedIndex!=1)throw new Exception("Quick Final");
+        panel.QuickMode(true);
+        if(cfg.Active().protocol!="ws" || panel.Combo("Mode").SelectedIndex!=0)throw new Exception("Quick Live");
+        panel.Remember("Проверка истории. Вторая фраза.",DateTime.Now,"Диктовка");
         using var ico=new System.Drawing.Icon(typeof(NativePanel).Assembly.GetManifestResourceStream("VoiceKey.ico"),16,16);
         using var tray=typeof(NativePanel).Assembly.GetManifestResourceStream("tray");
         var popup=(Window)XamlReader.Load(tray);
@@ -358,14 +438,28 @@ internal sealed partial class NativePanel : IDisposable
             panel.Page(name);
             var root=(FrameworkElement)panel.window.Content;
             root.Measure(new Size(850,710));root.Arrange(new Rect(0,0,850,710));root.UpdateLayout();
-            if(name=="Words" || name=="Home" || name=="Models" || name=="Controls" || name=="About")
+            if(name=="Models")
             {
-                var image=new RenderTargetBitmap(850,710,96,96,PixelFormats.Pbgra32);
-                image.Render(root);
-                var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
-                using var output=File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,name+".png"));
-                encoder.Save(output);
+                var list=panel.Get<ItemsControl>("ModelList");
+                var row=(ContentPresenter)list.ItemContainerGenerator.ContainerFromIndex(0);
+                ((Expander)list.ItemTemplate.FindName("Package",row)).IsExpanded=true;
+                root.UpdateLayout();
             }
+            if(name=="HistoryPage")
+            {
+                var list=panel.historyList;
+                var row=(ContentPresenter)list.ItemContainerGenerator.ContainerFromIndex(0);
+                var delete=(Button)list.ItemTemplate.FindName("Delete",row);
+                delete.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,delete));
+                if(list.Items.Count!=0)throw new Exception("History delete");
+                panel.Remember("Проверка истории. Вторая фраза.",DateTime.Now,"Диктовка");
+                root.UpdateLayout();
+            }
+            var image=new RenderTargetBitmap(850,710,96,96,PixelFormats.Pbgra32);
+            image.Render(root);
+            var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));
+            using var output=File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,name+".png"));
+            encoder.Save(output);
         }
         if(panel.key!=163 || panel.Combo("Mic").SelectedValue==null || panel.Get<ItemsControl>("ModelList").Items.Count!=Packages.Models.Select(m=>m.Title).Distinct().Count() ||
            panel.Get<ItemsControl>("TopicList").Items.Count!=Lexicon.Names.Count)throw new Exception("Invalid UI bindings");
@@ -395,6 +489,14 @@ internal sealed partial class NativePanel : IDisposable
         panel.Save();
         if(cfg.Active().url!=Profile.Local || cfg.Active().budget!=0 || cfg.profiles.Count!=3)
             throw new Exception("Local profile failed");
-        Console.WriteLine("OK: six pages, model and dictionary catalogs");
+        panel.Input("ModelSearch").Text="gIgAaM";
+        var models=panel.Get<ItemsControl>("ModelList");
+        if(models.Items.Count!=1 || ((Tile)models.Items[0]).Model!=Packages.Giga)throw new Exception("Model search");
+        panel.Input("ModelSearch").Clear();
+        panel.transfers.Clear();
+        panel.Combo("ModelFilter").SelectedIndex=1;
+        if(models.Items.Count!=Packages.Models.Where(m=>m.Available).Select(m=>m.Title).Distinct().Count() ||
+           models.Items.Cast<Tile>().Any(t=>!t.Installed))throw new Exception("Installed models");
+        Console.WriteLine("OK: seven pages, model filters, dictionaries and settings");
     }
 }

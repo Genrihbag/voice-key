@@ -169,6 +169,14 @@ internal sealed class Destination
 
     public static bool ModifierHeld()=>new[]{16,17,18,91,92}.Any(k=>GetAsyncKeyState(k)<0);
 
+    public static void CopyLocal(string text)
+    {
+        var data=new DataObject();
+        data.SetText(text);
+        data.SetData("ExcludeClipboardContentFromMonitorProcessing",false,new System.IO.MemoryStream(new byte[4]));
+        Clipboard.SetDataObject(data,true);
+    }
+
     internal static bool Separate(char before,char after)
     {
         return (char.IsLetterOrDigit(before) || ".,!?…:;)]}»”%".IndexOf(before)>=0) &&
@@ -216,7 +224,7 @@ internal sealed class Destination
         {Type(text);return;}
         string old=Clipboard.ContainsText()?Clipboard.GetText():null;
         if(formats.Length>0 && old==null){Type(text);return;}
-        Clipboard.SetText(text);
+        CopyLocal(text);
         var seq=GetClipboardSequenceNumber();
         try
         {
@@ -230,7 +238,7 @@ internal sealed class Destination
             if(seq==GetClipboardSequenceNumber())
             {
                 if(string.IsNullOrEmpty(old)) Clipboard.Clear();
-                else Clipboard.SetText(old);
+                else CopyLocal(old);
             }
         }
     }

@@ -35,9 +35,60 @@ internal static class Probe
                 Engine.Choose("Приём, приём, приём.","Приём, приём.")!="Приём, приём." ||
                 Engine.Choose("Готово. Дальше.","Готово.")!="Готово. Дальше." ||
                 Engine.Choose("Да, да.","")!="Да, да.")throw new Exception("Repeat recovery");
-            if(args.Length<2){NativePanel.Check();return 0;}
+            if(args.Length<2){Packages.Root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"check-models");NativePanel.Check();return 0;}
             Packages.Root=Path.GetFullPath(args[1]);
             Directory.CreateDirectory(Packages.Root);
+            if(args.Length==2 || args[2]=="ui"){NativePanel.Check();return 0;}
+            if(args[2]=="media")
+            {
+                if(!Packages.Media.Installed)Packages.Media.VerifyAndInstall(args[3],CancellationToken.None);
+                var local=new Profile{model=Packages.Giga.Id,acceleration="cpu"};
+                for(int i=4;i<args.Length;i++)
+                {
+                    var text=NativePanel.CheckMedia(args[i],local,CancellationToken.None).GetAwaiter().GetResult().ToLowerInvariant();
+                    if(!text.Contains("сервер") || !text.Contains("проект"))throw new Exception("Incomplete media transcript");
+                    Console.WriteLine("OK: "+Path.GetExtension(args[i]));
+                }
+                try
+                {
+                    NativePanel.CheckMedia(args[3],new Profile{url=Providers.OpenRouter},CancellationToken.None).GetAwaiter().GetResult();
+                    throw new Exception("Cloud file processing allowed");
+                }
+                catch(ArgumentException){}
+                return 0;
+            }
+            if(args[2]=="validation")
+            {
+                Proofreader.Check();
+                NativePanel.CheckHistory(Packages.Root);
+                OriginalStore.Check(Packages.Root);
+                Console.WriteLine("OK: Live, Final, encrypted history and original export");
+                if(Engine.AfterPhrase("Приём.","Прием, приём!")!="приём!" ||
+                   Engine.AfterPhrase("Открой проект","Сохрани проект сейчас")!=null ||
+                   Engine.AfterPhrase("Привет","Привет.")!=null)throw new Exception("Phrase boundary");
+                foreach(string url in new[]{"http://example.org/v1","https://user@example.org/v1","https://example.org/v1?key=value"})
+                {
+                    try {new Profile{url=url}.Validate();throw new Exception("Unsafe API endpoint");}
+                    catch(ArgumentException){}
+                }
+                if(Providers.Supported(Providers.OpenRouter+".example.org"))throw new Exception("Provider mismatch");
+                var invalid=new NativePanel.Release{tag_name="v1.0.0",assets=new[]{
+                    new NativePanel.Asset{name="VoiceKey-Setup.exe",size=100,digest="sha256:invalid"}}};
+                try {NativePanel.DownloadUpdate(invalid,null,CancellationToken.None).GetAwaiter().GetResult();throw new Exception("Invalid release accepted");}
+                catch(InvalidDataException){}
+                var bad=Path.GetTempFileName();
+                try
+                {
+                    File.WriteAllText(bad,"truncated");
+                    try {Packages.Giga.VerifyAndInstall(bad,CancellationToken.None);throw new Exception("Corrupt model accepted");}
+                    catch(InvalidDataException){}
+                    try {Packages.Giga.VerifyAndInstall(bad,new CancellationToken(true));throw new Exception("Cancellation ignored");}
+                    catch(OperationCanceledException){}
+                }
+                finally {File.Delete(bad);}
+                Console.WriteLine("OK: phrase boundaries, API validation, release metadata, integrity and cancellation");
+                return 0;
+            }
             if(args[2]=="providers")
             {
                 foreach(string url in new[]{Providers.OpenRouter,Providers.HuggingFace})
@@ -128,7 +179,7 @@ internal static class Probe
             if(Engine.Device!="")throw new Exception("Worker started before dictation");
             string sent="";
             long release=0;
-            bool done=false;
+            bool done=false,partial=false;
             clock.Restart();
             Task.Run(()=>Speech.Run(profile,send=>{
                 for(int i=44;i<pcm.Length;i+=3200)
@@ -143,6 +194,7 @@ internal static class Probe
                 if(final){sent+=Speech.Unsent(sent,value);done=true;}
                 else {
                     if(finalOnly)throw new Exception("Final must not publish partial text");
+                    if(value.Length>0)partial=true;
                     sent+=value;Console.WriteLine("delta "+clock.ElapsedMilliseconds+" ms · "+value.Length);
                 }
             },CancellationToken.None)).GetAwaiter().GetResult();
@@ -150,6 +202,7 @@ internal static class Probe
             if(!done || sent.Length==0 || release==0)throw new Exception("Empty result or recording not stopped");
             if(args.Length>4 && args[4]=="synthetic")
             {
+                if(!finalOnly && !partial)throw new Exception("No Live output");
                 string expected="Проверь, пожалуйста, сколько свободного места осталось на сервере. А потом открой настройки проекта.";
                 Console.WriteLine(sent);
                 string Normalize(string s)=>System.Text.RegularExpressions.Regex.Replace(s.ToLowerInvariant(),@"[^\p{L}]","");

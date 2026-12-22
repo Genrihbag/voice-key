@@ -1,0 +1,45 @@
+<StackPanel xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+            Background="Transparent" AllowDrop="True">
+  <Border Style="{DynamicResource Card}">
+    <StackPanel>
+      <DockPanel>
+        <Button Name="ModelsLink" DockPanel.Dock="Right" Content="Скачать модель" Background="Transparent" Padding="8,5"/>
+        <TextBlock Text="Модель для файлов" FontWeight="SemiBold"/>
+      </DockPanel>
+      <ComboBox Name="FileModels" SelectedValuePath="Tag" AutomationProperties.Name="Модель для файлов"/>
+      <TextBlock Name="ModelHint" Style="{DynamicResource Hint}" Margin="0,0,0,14"/>
+      <DockPanel Name="Decoder" Margin="0,0,0,14">
+        <Button Name="Install" DockPanel.Dock="Right" Content="Скачать · 119 МБ" Margin="10,0,0,0" AutomationProperties.Name="Скачать FFmpeg, 119 МБ"/>
+        <TextBlock Text="Для чтения аудио и видео нужен FFmpeg."/>
+      </DockPanel>
+      <Border Background="#F3F6FB" CornerRadius="10" Padding="14">
+        <DockPanel>
+          <Button Name="Pick" DockPanel.Dock="Right" Content="Выбрать файл" Margin="12,0,0,0"/>
+          <Path Stroke="#3164AA" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round"
+                VerticalAlignment="Center" Margin="0,0,12,0" Data="M1,10 V14 M6,5 V19 M11,1 V23 M16,7 V17 M21,10 V14"/>
+          <TextBlock Name="Filename" Text="Перетащите аудио или видео" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+      </Border>
+      <DockPanel Margin="0,14,0,0">
+        <Button Name="Start" DockPanel.Dock="Right" Content="Расшифровать" Background="#125FCE" Foreground="White"/>
+        <Button Name="Cancel" DockPanel.Dock="Right" Content="Отменить" Visibility="Collapsed"/>
+        <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+          <TextBlock Name="Status" Style="{DynamicResource Hint}" Margin="0"/>
+          <ProgressBar Name="Progress" Height="4" Margin="0,7,0,0" Visibility="Collapsed" IsIndeterminate="True"/>
+        </StackPanel>
+      </DockPanel>
+    </StackPanel>
+  </Border>
+  <Border Name="Result" Style="{DynamicResource Card}" Visibility="Collapsed">
+    <StackPanel>
+      <DockPanel>
+        <Button Name="Copy" DockPanel.Dock="Right" Padding="10,8" AutomationProperties.Name="Скопировать текст" ToolTip="Скопировать текст">
+          <Path Stroke="#174EA8" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M5,5 H16 V17 H5 Z M1,12 V1 H12"/>
+        </Button>
+        <TextBlock Text="Расшифровка" FontWeight="SemiBold"/>
+      </DockPanel>
+      <TextBox Name="Transcript" IsReadOnly="True" AllowDrop="False" VerticalScrollBarVisibility="Auto"
+               MinHeight="90" MaxHeight="240" Margin="0,8,0,0" AutomationProperties.Name="Текст расшифровки"/>
+    </StackPanel>
+  </Border>
+</StackPanel>

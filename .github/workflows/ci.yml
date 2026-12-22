@@ -1,0 +1,58 @@
+name: VoiceKey CI
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish the tested version
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: powershell
+
+jobs:
+  test:
+    if: github.repository == 'Genrihbag/voice-key' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner
+    runs-on: [self-hosted, Windows, X64, voicekey-local]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Transcript regression tests
+        run: python -m unittest discover -s engine -v
+      - name: Build clients and workers, check UI, settings and dictionaries
+        run: ./ci/check.ps1
+      - name: Offline dictation, Live and Final
+        run: ./ci/check.ps1 -Speech
+      - name: Local audio and video transcription
+        run: ./ci/check.ps1 -Media
+
+  release:
+    needs: test
+    if: >-
+      success() && (inputs.release || startsWith(github.event.head_commit.message, 'release: v'))
+    runs-on: [self-hosted, Windows, X64, voicekey-local]
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Package and verify extracted installer
+        run: ./ci/check.ps1 -Package
+      - name: Publish verified installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Item native/out/VoiceKey-Setup.exe).VersionInfo.FileVersion
+          $head = gh api "repos/$env:GITHUB_REPOSITORY/commits/main" --jq .sha
+          if ($LASTEXITCODE -or $head -ne $env:GITHUB_SHA) { throw 'main has moved' }
+          gh release create "v$version" native/out/VoiceKey-Setup.exe --target $env:GITHUB_SHA --title "VoiceKey $version" --notes-file native/out/notes.md

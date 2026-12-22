@@ -7,12 +7,15 @@
       <Setter Property="Template"><Setter.Value>
         <ControlTemplate TargetType="Button">
           <Border Name="Surface" Background="{TemplateBinding Background}" CornerRadius="10" Padding="12,10" BorderBrush="Transparent" BorderThickness="1">
-            <ContentPresenter VerticalAlignment="Center"/>
+            <Grid>
+              <Border Name="Tint" Margin="-12,-10" CornerRadius="10" Background="{TemplateBinding BorderBrush}" Opacity="0"/>
+              <ContentPresenter VerticalAlignment="Center"/>
+            </Grid>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#E8F6F2"/><Setter Property="Foreground" Value="#123E3B"/></Trigger>
-            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Background" Value="#D2EDE4"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="#267F70"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tint" Property="Opacity" Value=".10"/><Setter Property="Foreground" Value="{Binding BorderBrush, RelativeSource={RelativeSource Self}}"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Tint" Property="Opacity" Value=".17"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".48"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

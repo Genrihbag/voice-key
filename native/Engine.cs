@@ -236,13 +236,14 @@ internal static class Engine
         bool live=p.protocol=="ws",fast=gpu || Packages.Model(p)==Packages.Giga || p.model.StartsWith("parakeet");
         var pcm=new byte[32000*20];
         int length=0,quiet=0,voiced=0,next=32000;
-        string transcript="",sent="",previous="",lastPhrase="";
+        var transcript=new StringBuilder();
+        string sent="",previous="",lastPhrase="";
         byte[] context=null;
         void Emit(string suffix)
         {
             if(suffix.Length==0)return;
             if(sent.Length==0 && transcript.Length>0)suffix=" "+suffix;
-            transcript+=suffix;
+            transcript.Append(suffix);
             if(live)publish(suffix,false,null);
         }
         void Finish(bool split=false)
@@ -307,14 +308,22 @@ internal static class Engine
             }
         }
         Finish();
-        publish(transcript,true,null);
+        publish(transcript.ToString(),true,null);
     }
     public static async Task Run(Profile p,Action<Action<byte[]>> record,ManualResetEvent stop,
         Action<string,bool,string> publish,CancellationToken cancel,Task turn)
     {
-        using var queue=new BlockingCollection<byte[]>(2400);
+        using var queue=new BlockingCollection<byte[]>(p.fileInput?200:2400);
+        using var producer=CancellationTokenSource.CreateLinkedTokenSource(cancel);
         var capture=Task.Run(()=>{
-            try {record(bytes=>{if(!queue.TryAdd(bytes))throw new IOException("Очередь аудио заполнена.");});}
+            try
+            {
+                record(bytes=>{
+                    if(p.fileInput)queue.Add(bytes,producer.Token);
+                    else if(!queue.TryAdd(bytes))throw new IOException("Очередь аудио заполнена.");
+                });
+            }
+            catch(OperationCanceledException) when(producer.IsCancellationRequested){}
             finally {queue.CompleteAdding();}
         });
         try
@@ -337,6 +346,6 @@ internal static class Engine
             lock(gate)Stop();
             throw new IOException("Движок остановился. Проверьте доступную память.");
         }
-        finally {stop.Set();await capture.ConfigureAwait(false);}
+        finally {stop.Set();producer.Cancel();await capture.ConfigureAwait(false);}
     }
 }

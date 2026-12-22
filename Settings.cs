@@ -15,6 +15,7 @@ internal sealed class Profile
     public const string Local = "native";
     public string acceleration {get;set;}="auto";
     public int budget {get;set;}=1;
+    internal bool fileInput;
     public string dictionary {get;set;}="";
     public int[] topics {get;set;}=Array.Empty<int>();
 #else
@@ -90,9 +91,14 @@ internal sealed class Settings
 #if NATIVE
     public Dictionary<string,Profile> profiles { get; set; } = new Dictionary<string,Profile> { ["Локально"]=new Profile {model="large-v3-turbo"} };
     public string current { get; set; }="Локально";
+    public bool keepHistory {get;set;}=true;
+    public string fileModel {get;set;}="";
+    public bool proofreading {get;set;}
+    public bool liveProofreading {get;set;}
+    public bool cursorStatus {get;set;}
 #else
-    public Dictionary<string,Profile> profiles { get; set; } = new Dictionary<string,Profile> { ["RTX 3060"]=new Profile() };
-    public string current { get; set; }="RTX 3060";
+    public Dictionary<string,Profile> profiles { get; set; } = new Dictionary<string,Profile> { ["Docker"]=new Profile() };
+    public string current { get; set; }="Docker";
 #endif
     public int key { get; set; }=163;
     public bool hold { get; set; }=true;
@@ -109,6 +115,11 @@ internal sealed class Settings
         var value=new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(FileName));
 #if NATIVE
         if (!Hotkey.Valid(value.key))value.key=163;
+        if(!value.profiles.TryGetValue("Локально",out var local) || local.url!=Profile.Local)
+            throw new InvalidDataException("Проверьте локальный профиль VoiceKey.");
+        if(value.current=="OpenRouter" && value.Active().url!=Providers.OpenRouter ||
+           value.current=="Hugging Face" && value.Active().url!=Providers.HuggingFace)
+            throw new InvalidDataException("Адрес провайдера изменён.");
 #else
         if (!Keys.ContainsKey(value.key)) throw new InvalidDataException("Проверь горячую клавишу в settings.json.");
 #endif

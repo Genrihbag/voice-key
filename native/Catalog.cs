@@ -55,6 +55,11 @@ internal sealed partial class NativePanel
         public string Summary {get;set;}
         public string Device {get;set;}
         public string Details {get;set;}
+        public int Ram {get;set;}
+        public int Vram {get;set;}
+        public bool Heavy=>Ram>=6;
+        public bool HasMemory=>Ram>0;
+        public bool HasVram=>Vram>0;
         public bool Recommended {get;set;}
         public bool Installed {get;set;}
         public bool Active {get;set;}
@@ -102,6 +107,9 @@ internal sealed partial class NativePanel
         }
         Input("Search").TextChanged+=(s,e)=>FilterTopics();
         Input("Search").IsKeyboardFocusWithinChanged+=(s,e)=>Placeholder();
+        Input("ModelSearch").TextChanged+=(s,e)=>Models();
+        Input("ModelSearch").IsKeyboardFocusWithinChanged+=(s,e)=>Placeholder("Model");
+        Combo("ModelFilter").SelectionChanged+=(s,e)=>Models();
         Get<Button>("CudaButton").Click+=(s,e)=>Transfer(VisibleTile(new Tile{Model=Packages.Cuda,Title="Ускорение NVIDIA"}));
     }
 
@@ -114,17 +122,26 @@ internal sealed partial class NativePanel
         Label("Hardware",hardware);
         CudaState();
         var recommended=Packages.Recommended(gpu);
-        var groups=Packages.Models.GroupBy(m=>m.Title).ToArray();
-        Label("ModelCount",$"{groups.Length} моделей · {Packages.Models.Length} варианта");
+        Placeholder("Model");
+        var query=Input("ModelSearch").Text.Trim();
+        bool installed=Combo("ModelFilter").SelectedIndex==1;
+        var groups=Packages.Models.Where(m=>(!installed || m.Available) &&
+            (m.Title+" "+m.Id+" "+m.Precision).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0)
+            .GroupBy(m=>m.Title).ToArray();
+        Get<TextBlock>("NoModels").Visibility=groups.Length==0?Visibility.Visible:Visibility.Collapsed;
+        Label("NoModels",installed && query==""?"Нет установленных моделей":"Ничего не найдено");
         Get<ItemsControl>("ModelList").ItemsSource=groups.Select(group=>{
             var variants=group.ToArray();
-            if(!selections.TryGetValue(group.Key,out var selected))
+            if(!selections.TryGetValue(group.Key,out var selected) || !variants.Contains(selected))
                 selected=variants.FirstOrDefault(m=>p.model==m.Id && m.Available) ??
                     variants.FirstOrDefault(m=>m.Installed || File.Exists(m.Location+".part")) ?? variants[0];
             var tile=new Tile{Model=selected,Title=group.Key,Variants=variants,Changed=Describe,Enabled=true,
                 Recommended=group.Key==recommended.Title};
             Describe(tile);
-            return VisibleTile(tile);
+            var visible=VisibleTile(tile);
+            if(variants.Contains(visible.Model))return visible;
+            tile.Enabled=false;
+            return tile;
         }).OrderByDescending(t=>t.Active).ThenByDescending(t=>t.Recommended).ToArray();
     }
 
@@ -138,7 +155,7 @@ internal sealed partial class NativePanel
         t.Summary=m.SizeText+" · "+m.Precision+(m==Packages.Giga?
             (!Packages.Ort.Installed?" + 78 МБ ONNX":""):!Packages.Cpu.Installed?" + 9 МБ движок":"");
         t.Device=t.Active && device!=""?"Сейчас: "+device:m==Packages.Giga?"CPU":"CPU · GPU";
-        t.Details=m.Details(WantsCuda)+(m==Packages.Giga?"":"\n"+m.Id);
+        (t.Ram,t.Vram,t.Details)=m.Requirements();
     }
 
     void CudaState()
@@ -167,10 +184,10 @@ internal sealed partial class NativePanel
             })).OrderByDescending(t=>t.Active).ThenByDescending(t=>t.Installed).ToArray();
         FilterTopics();
     }
-    void Placeholder()
+    void Placeholder(string prefix="")
     {
-        var box=Input("Search");
-        Get<TextBlock>("Placeholder").Visibility=!box.IsKeyboardFocusWithin && box.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
+        var box=Input(prefix+"Search");
+        Get<TextBlock>(prefix+"Placeholder").Visibility=!box.IsKeyboardFocusWithin && box.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
     }
     void FilterTopics()
     {
@@ -255,10 +272,13 @@ internal sealed partial class NativePanel
             }
             if(m!=null)
             {
+                if(!tile.Installed && Packages.Ready(next.Active()))
+                {
+                    Label("Feedback",tile.Title+" · установлено");
+                    return;
+                }
                 next.current="Локально";
                 p.model=m.Id;
-                p.budget=Combo("Limits").SelectedIndex;
-                p.acceleration=backends[Math.Max(0,Combo("Backend").SelectedIndex)];
                 if(p.acceleration=="cuda" && !Packages.Cuda.Installed)p.acceleration="auto";
             }
             else p.topics=tile.Active?p.topics.Where(x=>x!=tile.Topic).ToArray():p.topics.Append(tile.Topic).Distinct().ToArray();
@@ -276,7 +296,7 @@ internal sealed partial class NativePanel
             transfers.Remove(id);
             tile.Transfer=null;
             source.Dispose();
-            if(!closing){Refresh();State();}
+            if(!closing){Refresh();State();if(Get<StackPanel>("FilesPage").Visibility==Visibility.Visible)ShowFiles();}
         }
     }
 }

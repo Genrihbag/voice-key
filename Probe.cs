@@ -14,9 +14,9 @@ internal static class Probe
         profile.SetKey("Bearer test-value");
         if(profile.Key()!="test-value" || profile.secret=="test-value")throw new Exception("Credential check");
         profile.SetKey("");
-        var devices=Microphone.Devices();
+        Microphone.Devices();
         using(var audio=new System.Media.SoundPlayer(typeof(VoiceKey).Assembly.GetManifestResourceStream("bubble.wav")))audio.Load();
-        Console.WriteLine("Devices: "+(devices.Count-1));
+        Console.WriteLine("OK: insertion, credentials, microphone enumeration and start sound");
         if(args.Length<2)return 0;
         if(args.Length>2 && args[2]=="http")
         {

@@ -20,6 +20,7 @@ internal sealed class Packages
     const string ParakeetHub="https://huggingface.co/ggml-org/parakeet-GGUF/resolve/35156454d1a39de06863303dd209fd2bed6ee079/";
     const string GigaHub="https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/868283a297ad4a85b73ad06a080950d0e0aec07e/ctc-e2e/";
     public static readonly Packages Cpu=new Packages("cpu","CPU",9168428,"ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b","whisper-bin-x64.zip");
+    public static readonly Packages Media=new Packages("ffmpeg-9.1","FFmpeg",119467219,"b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd","https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip");
     public static readonly Packages Cuda=new Packages("cuda","NVIDIA CUDA",735571214,"34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039","whisper-bin-win-cuda-12.4.0-x64.zip");
     public static readonly Packages Ort=new Packages("ort","ONNX Runtime",78127794,"0b38df9af21834e41e73d602d90db5cb06dbd1ca618948b8f1d66d607ac9f3cd","https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-win-x64-1.23.2.zip");
     public static readonly Packages Giga=new Packages("model.int8.onnx","GigaAM v4 CTC",242080937,"0f61ec8ca69517cb68e24531c5000053b80ab84cf7071cc294571edfae493462");
@@ -58,13 +59,14 @@ internal sealed class Packages
     readonly string hash;
     readonly bool runtime;
     public string Location=>Path.Combine(Root,runtime||Id.EndsWith(".onnx")||Id=="tokens.txt"?Id:"ggml-"+Id+".bin");
-    public bool Installed=>runtime?File.Exists(Path.Combine(Location,Id=="ort"?"onnxruntime.dll":"whisper.dll")):
+    string Marker=>this==Media?"ffmpeg.exe":Id=="ort"?"onnxruntime.dll":"whisper.dll";
+    public bool Installed=>runtime?File.Exists(Path.Combine(Location,Marker)):
         File.Exists(Location)&&new FileInfo(Location).Length==Size;
     public bool Available=>Installed && (this==Giga ? Ort.Installed && Frontend.Installed && Tokens.Installed : Cpu.Installed);
     public string SizeText=>Size>=1000000000 ? (Size/1000000000.0).ToString("0.##")+" ГБ" : (Size/1000000.0).ToString("0")+" МБ";
     public string Precision=>this==Giga?"INT8":Id.Contains("-q5")?"Q5":Id.Contains("-q8")?"Q8":"FP16";
     public int GpuBudget=>(int)((Size+1048575)/1048576)+2048;
-    public override string ToString()=>Precision+"  ·  "+SizeText+(Installed?"  ·  на диске":"");
+    public override string ToString()=>Precision+"  ·  "+SizeText;
     Packages(string id,string title,long size,string sha,string asset=null)
     {
         Id=id;Title=title;Size=size;hash=sha;runtime=asset!=null;
@@ -109,6 +111,7 @@ internal sealed class Packages
         catch{return 0;}
     }
     static long Vram=>vram.Status==TaskStatus.RanToCompletion?vram.Result:0;
+    public static long TotalVramMiB=>Vram;
     public static string HardwareInfo=>"ОЗУ: "+(ram==0?"не определена":(ram/1073741824.0).ToString("0.#")+" ГБ")+
         " · CPU: "+Environment.ProcessorCount+
         " · VRAM: "+(Vram==0?"не определена":(Vram/1024.0).ToString("0.#")+" ГБ");
@@ -119,23 +122,24 @@ internal sealed class Packages
         if(ram>=6UL*1073741824 && Environment.ProcessorCount>=4 && (!gpu || Vram>=2048))return Models.Single(m=>m.Id=="small");
         return Models.Single(m=>m.Id=="base");
     }
-    public string Details(bool gpu)
+    // Approximate upper end of each model family's recommended memory range, in GB.
+    public (int ram,int vram,string description) Requirements()
     {
-        string memory,quality;
         switch(Id.Split(new[]{"-q"},StringSplitOptions.None)[0])
         {
-            case "tiny": memory="ОЗУ ≈ 1 ГБ, VRAM ≈ 1 ГБ"; quality="Для слабых ПК, точность ниже.";break;
-            case "medium": memory="ОЗУ ≈ 3–5 ГБ, VRAM ≈ 4 ГБ"; quality="Точнее Small, но медленнее.";break;
-            case "base": memory="ОЗУ ≈ 1–2 ГБ, VRAM ≈ 1 ГБ"; quality="Быстрая и лёгкая; точность ниже."; break;
-            case "model.int8.onnx": memory="ОЗУ от 4 ГБ"; quality="Русская речь, работает на CPU."; break;
-            case "small": memory="ОЗУ ≈ 2–3 ГБ, VRAM ≈ 2 ГБ"; quality="Баланс скорости и точности; сложная речь распознаётся хуже."; break;
-            case "large-v3-turbo": memory="ОЗУ ≈ 4–6 ГБ, VRAM ≈ 4–6 ГБ"; quality="Высокая точность и скорость; требовательна к памяти."; break;
+            case "tiny": return (1,1,"Для слабых ПК, точность ниже.");
+            case "medium": return (5,4,"Точнее Small, но медленнее.");
+            case "base": return (2,1,"Быстрая и лёгкая, точность ниже.");
+            case "model.int8.onnx": return (4,0,"Русская речь, работает на CPU.");
+            case "small": return (3,2,"Баланс скорости и точности.");
+            case "large-v3-turbo": return (6,6,"Высокая точность и скорость.");
             case "large-v1":
             case "large-v2":
-            case "large-v3": memory="ОЗУ ≈ 6–10 ГБ, VRAM ≈ 8–10 ГБ"; quality="Полная модель, медленнее Turbo."; break;
-            default: memory=Id.EndsWith("q8_0")?"ОЗУ ≈ 2–4 ГБ, VRAM ≈ 2–4 ГБ":"ОЗУ ≈ 3–5 ГБ, VRAM ≈ 3–5 ГБ"; quality="Быстрая диктовка без подсказок Whisper."; break;
+            case "large-v3": return (10,10,"Полная модель, медленнее Turbo.");
+            default:
+                int gb=Id.EndsWith("q8_0")?4:5;
+                return (gb,gb,"Быстрая диктовка без подсказок Whisper.");
         }
-        return (gpu?memory:memory.Split(',')[0])+". "+quality;
     }
     public static Packages Model(Profile p)=>Models.Single(m=>m.Id==p.model);
     public static bool Ready(Profile p)=>p.url!=Profile.Local || (Model(p).Available &&
@@ -150,7 +154,7 @@ internal sealed class Packages
         string part=Location+".part";
         long start=File.Exists(part)?new FileInfo(part).Length:0;
         if(start>Size){File.Delete(part);start=0;}
-        string title=runtime?(Id=="cpu"?"Движок CPU":Id=="ort"?"ONNX Runtime":"Ускорение NVIDIA (CUDA)"):"Модель · "+Title;
+        string title=this==Media?Title:runtime?(Id=="cpu"?"Движок CPU":Id=="ort"?"ONNX Runtime":"Ускорение NVIDIA (CUDA)"):"Модель · "+Title;
         using var client=new HttpClient {Timeout=TimeSpan.FromMinutes(2)};
         for(int attempt=1;start<Size && attempt<=3;attempt++)
         {
@@ -235,17 +239,21 @@ internal sealed class Packages
                 foreach(var entry in zip.Entries)
                 {
                     cancel.ThrowIfCancellationRequested();
-                    if(!entry.Name.EndsWith(".dll",StringComparison.OrdinalIgnoreCase) ||
+                    if(this==Media)
+                    {
+                        if(entry.Name!="ffmpeg.exe" && entry.Name!="LICENSE")continue;
+                    }
+                    else if(!entry.Name.EndsWith(".dll",StringComparison.OrdinalIgnoreCase) ||
                         new[]{"llama.dll","SDL2.dll"}.Contains(entry.Name) ||
                         (Id=="ort" && entry.FullName.Replace('\\','/')!="onnxruntime-win-x64-1.23.2/lib/"+entry.Name))continue;
                     entry.ExtractToFile(Path.Combine(temp,Path.GetFileName(entry.Name)),true);
                 }
             }
-            string marker=Id=="ort"?"onnxruntime.dll":"whisper.dll";
+            string marker=Marker;
             if(!File.Exists(Path.Combine(temp,marker)))throw new InvalidDataException("Нет "+marker);
             if(Directory.Exists(Location))
             {
-                foreach(string dll in Directory.GetFiles(temp,"*.dll").OrderBy(d=>Path.GetFileName(d)==marker))
+                foreach(string dll in Directory.GetFiles(temp).OrderBy(d=>Path.GetFileName(d)==marker))
                 {
                     cancel.ThrowIfCancellationRequested();
                     string destination=Path.Combine(Location,Path.GetFileName(dll));

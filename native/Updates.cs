@@ -13,8 +13,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Reflection;
 
-[assembly:AssemblyVersion("0.1.3.0")]
-[assembly:AssemblyFileVersion("0.1.3.0")]
+[assembly:AssemblyVersion("0.1.4.0")]
+[assembly:AssemblyFileVersion("0.1.4.0")]
 internal sealed partial class NativePanel
 {
     public Func<bool> CanUpdate;
@@ -125,7 +125,7 @@ internal sealed partial class NativePanel
                 var file=await DownloadUpdate(latest,new Progress<string>(v=>Label("UpdateStatus",v)),lifetime.Token);
                 while(!CanUpdate() || transfers.Count!=0)
                 {
-                    Label("UpdateStatus","Ожидаю завершения диктовки и загрузок. Если остался текст, заберите его в трее.");
+                    Label("UpdateStatus","Ожидаю завершения диктовки, обработки файлов и загрузок. Если остался текст, заберите его в трее.");
                     await Task.Delay(500,lifetime.Token);
                 }
                 lifetime.Token.ThrowIfCancellationRequested();

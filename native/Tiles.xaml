@@ -64,6 +64,19 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <BooleanToVisibilityConverter x:Key="Show"/>
+  <Style x:Key="MemoryBar" TargetType="ProgressBar">
+    <Setter Property="Maximum" Value="10"/>
+    <Setter Property="Height" Value="6"/>
+    <Setter Property="Template"><Setter.Value>
+      <ControlTemplate TargetType="ProgressBar">
+        <Grid>
+          <Border Name="PART_Track" Background="#E8EDF4" CornerRadius="3"/>
+          <Border Name="PART_Indicator" Background="{TemplateBinding Foreground}" HorizontalAlignment="Left" CornerRadius="3"/>
+        </Grid>
+      </ControlTemplate>
+    </Setter.Value></Setter>
+  </Style>
   <DataTemplate x:Key="PackageTile">
      <Border BorderThickness="1" CornerRadius="14" Padding="14" Margin="0,0,0,10">
       <Border.Style>
@@ -79,14 +92,18 @@
         </Style>
       </Border.Style>
       <StackPanel>
-        <Expander Foreground="#182F3D" HorizontalContentAlignment="Stretch" Style="{StaticResource PackageExpander}">
+        <Expander x:Name="Package" Foreground="#182F3D" HorizontalContentAlignment="Stretch" Style="{StaticResource PackageExpander}">
           <Expander.Header>
             <Grid>
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
               <StackPanel Margin="0,0,8,0">
-                <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <DockPanel>
+                  <Ellipse DockPanel.Dock="Left" Width="9" Height="9" Margin="0,0,8,0" Fill="#139964" ToolTip="Активно" AutomationProperties.Name="Активно" Visibility="{Binding Active, Converter={StaticResource Show}}"/>
+                  <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                </DockPanel>
                 <TextBlock Text="{Binding Summary}" FontSize="12" Foreground="#526E70" TextWrapping="Wrap" Margin="0,3,0,0"/>
-                <Border Background="#EEF3F7" CornerRadius="6" Padding="7,3" HorizontalAlignment="Left" Margin="0,6,0,0">
+                <WrapPanel>
+                <Border Background="#EEF3F7" CornerRadius="6" Padding="7,3" HorizontalAlignment="Left" Margin="0,6,6,0">
                   <Border.Style>
                     <Style TargetType="Border">
                       <Style.Triggers>
@@ -97,6 +114,10 @@
                   </Border.Style>
                   <TextBlock Text="{Binding Device}" Foreground="#385568" FontSize="11" FontWeight="SemiBold"/>
                 </Border>
+                <Border Background="#E6F5ED" CornerRadius="6" Padding="7,3" Margin="0,6,0,0" Visibility="{Binding Installed, Converter={StaticResource Show}}">
+                  <TextBlock Text="Установлено" Foreground="#20694E" FontSize="11" FontWeight="SemiBold"/>
+                </Border>
+                </WrapPanel>
               </StackPanel>
               <Border Grid.Column="1" Background="#E1F5EC" CornerRadius="8" Padding="8,4" VerticalAlignment="Top">
                 <Border.Style>
@@ -110,20 +131,25 @@
             </Grid>
           </Expander.Header>
           <StackPanel>
-            <TextBlock Text="{Binding Details}" Foreground="#526B70" FontSize="13" TextWrapping="Wrap" Margin="2,10,2,2"/>
             <ComboBox ItemsSource="{Binding Variants}" SelectedItem="{Binding Variant, Mode=TwoWay}" IsEnabled="{Binding CanChoose}" AutomationProperties.Name="Формат модели">
               <ComboBox.Visibility><Binding Path="HasVariants"><Binding.Converter><BooleanToVisibilityConverter/></Binding.Converter></Binding></ComboBox.Visibility>
             </ComboBox>
+            <StackPanel Margin="2,6" Visibility="{Binding HasMemory, Converter={StaticResource Show}}" ToolTip="Ориентировочные требования к памяти для семейства моделей. Шкала до 10 ГБ.">
+              <DockPanel Margin="0,4">
+                <TextBlock Width="56" FontSize="12" Text="ОЗУ"/>
+                <TextBlock DockPanel.Dock="Right" Width="68" TextAlignment="Right" FontSize="12" Text="{Binding Ram, StringFormat=≈ {0} ГБ}"/>
+                <ProgressBar Style="{StaticResource MemoryBar}" Foreground="#6C77D6" Value="{Binding Ram, Mode=OneWay}" AutomationProperties.Name="ОЗУ, ГБ"/>
+              </DockPanel>
+              <DockPanel Margin="0,4" Visibility="{Binding HasVram, Converter={StaticResource Show}}">
+                <TextBlock Width="56" FontSize="12" Text="VRAM"/>
+                <TextBlock DockPanel.Dock="Right" Width="68" TextAlignment="Right" FontSize="12" Text="{Binding Vram, StringFormat=≈ {0} ГБ}"/>
+                <ProgressBar Style="{StaticResource MemoryBar}" Foreground="#259F8B" Value="{Binding Vram, Mode=OneWay}" AutomationProperties.Name="VRAM, ГБ"/>
+              </DockPanel>
+            </StackPanel>
+            <TextBlock Text="{Binding Details}" Foreground="#526B70" FontSize="13" TextWrapping="Wrap" Margin="2,6,2,2"/>
+            <TextBlock Text="Требовательна к памяти" Foreground="#AA3845" FontSize="12" Margin="2,2" Visibility="{Binding Heavy, Converter={StaticResource Show}}"/>
           </StackPanel>
         </Expander>
-        <StackPanel Orientation="Horizontal" Margin="2,8,0,0">
-          <TextBlock Text="Установлено" Foreground="#486D67" FontSize="12" Margin="0,0,12,0">
-            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Installed}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-          </TextBlock>
-          <TextBlock Text="Активно" Foreground="#176F59" FontSize="12" FontWeight="SemiBold">
-            <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Active}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
-          </TextBlock>
-        </StackPanel>
         <StackPanel Margin="2,8,2,0">
           <StackPanel.Style>
             <Style TargetType="StackPanel">

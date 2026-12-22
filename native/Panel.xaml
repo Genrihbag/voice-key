@@ -70,15 +70,15 @@
     </Style>
   </Window.Resources>
   <DockPanel Background="#F6F7F9">
-    <DockPanel DockPanel.Dock="Top" Background="#2A1961" Height="52" LastChildFill="True">
+    <DockPanel DockPanel.Dock="Top" Background="#FFFFFF" Height="48" LastChildFill="True">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" WindowChrome.IsHitTestVisibleInChrome="True">
         <StackPanel.Resources>
           <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Width" Value="50"/>
+            <Setter Property="Width" Value="44"/>
             <Setter Property="Template"><Setter.Value>
               <ControlTemplate TargetType="Button">
-                <Grid Background="{TemplateBinding Background}">
-                  <Border Name="Highlight" Background="White" Opacity="0"/>
+                <Grid Background="Transparent">
+                  <Border Name="Highlight" Background="{TemplateBinding Background}" Opacity="0"/>
                   <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
                 </Grid>
                 <ControlTemplate.Triggers>
@@ -89,13 +89,13 @@
             </Setter.Value></Setter>
           </Style>
         </StackPanel.Resources>
-        <Button Name="Minimize" Background="#635E78" AutomationProperties.Name="Свернуть"><Path Stroke="White" StrokeThickness="1.6" Data="M0,1 H11"/></Button>
-        <Button Name="Maximize" Background="#236BD9" AutomationProperties.Name="Развернуть"><Path Name="SizeGlyph" Stroke="White" StrokeThickness="1.4" Data="M1,1 H11 V11 H1 Z"/></Button>
-        <Button Name="HideApp" Background="#DB3953" AutomationProperties.Name="Закрыть в трей"><Path Stroke="White" StrokeThickness="1.7" Data="M1,1 L11,11 M11,1 L1,11"/></Button>
+        <Button Name="Minimize" Background="#64748B" AutomationProperties.Name="Свернуть"><Path Stroke="#59657B" StrokeThickness="1.6" Data="M0,1 H11"/></Button>
+        <Button Name="Maximize" Background="#266BCE" AutomationProperties.Name="Развернуть"><Path Name="SizeGlyph" Stroke="#2464BA" StrokeThickness="1.4" Data="M1,1 H11 V11 H1 Z"/></Button>
+        <Button Name="HideApp" Background="#D23651" AutomationProperties.Name="Закрыть в трей"><Path Stroke="#C53650" StrokeThickness="1.7" Data="M1,1 L11,11 M11,1 L1,11"/></Button>
       </StackPanel>
       <StackPanel Orientation="Horizontal" Margin="17,0,0,0">
         <Image Name="Brand" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality"/>
-        <TextBlock Text="VoiceKey" Foreground="#62F5D4" Margin="10,0,0,0" FontWeight="SemiBold" FontSize="18"/>
+        <TextBlock Text="VoiceKey" Foreground="#21194B" Margin="10,0,0,0" FontWeight="SemiBold" FontSize="18"/>
       </StackPanel>
     </DockPanel>
   <Grid>
@@ -103,16 +103,16 @@
     <Border Background="#EDF0F5" Padding="14,16,14,16" BorderBrush="#DFE4EC" BorderThickness="0,0,1,0">
       <DockPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="9,0">
-          <TextBlock Name="State" FontWeight="SemiBold"/>
           <TextBlock Name="Engine" Style="{StaticResource Hint}"/>
           <TextBlock Name="SidebarVersion" FontSize="12" Foreground="#586781"/>
         </StackPanel>
         <StackPanel>
-          <RadioButton Name="HomeTab" Content="Диктовка" IsChecked="True" Tag="M8,3 Q8,0 11,0 Q14,0 14,3 V11 Q14,14 11,14 Q8,14 8,11 Z M4,10 Q4,18 11,18 Q18,18 18,10 M11,18 V22 M7,22 H15"/>
+          <RadioButton Name="HomeTab" Content="Главное" IsChecked="True" Tag="M1,10 L11,1 21,10 V21 H14 V14 H8 V21 H1 Z"/>
+          <RadioButton Name="FilesPageTab" Content="Файлы" Tag="M3,1 H14 L20,7 V23 H3 Z M14,1 V7 H20 M7,14 V17 M10,11 V20 M13,13 V18 M16,14 V17"/>
+          <RadioButton Name="HistoryPageTab" Content="История" Tag="M2,9 A10,10 0 1 1 3,17 M1,3 V10 H8 M12,6 V12 L16,15"/>
           <RadioButton Name="ModelsTab" Content="Модели" Tag="M0,6 L11,0 22,6 11,12 Z M0,11 L11,17 22,11 M0,16 L11,22 22,16"/>
-          <RadioButton Name="ControlsTab" Content="Управление" Tag="M0,2 H24 V19 H0 Z M4,7 H6 M9,7 H11 M14,7 H16 M19,7 H21 M5,11 H7 M10,11 H12 M15,11 H17 M7,15 H17"/>
-          <RadioButton Name="WordsTab" Content="Словарь" Tag="M1,1 H9 Q12,1 12,4 Q12,1 15,1 H23 V19 H16 Q12,19 12,22 Q12,19 8,19 H1 Z M12,4 V22"/>
-          <RadioButton Name="ApiTab" Content="Подключение" Tag="M0,1 H22 V9 H0 Z M0,13 H22 V21 H0 Z M4,5 H7 M4,17 H7"/>
+          <RadioButton Name="WordsTab" Content="Словари" Tag="M1,1 H9 Q12,1 12,4 Q12,1 15,1 H23 V19 H16 Q12,19 12,22 Q12,19 8,19 H1 Z M12,4 V22"/>
+          <RadioButton Name="ControlsTab" Content="Настройки" Tag="M0,4 H5 M11,4 H22 M0,12 H13 M19,12 H22 M0,20 H5 M11,20 H22 M5,4 A3,3 0 1 1 5,4.01 M13,12 A3,3 0 1 1 13,12.01 M5,20 A3,3 0 1 1 5,20.01"/>
           <RadioButton Name="AboutTab" Content="О приложении" Tag="M11,1 A10,10 0 1 1 10.99,1 M11,10 V16 M11,6 V7"/>
         </StackPanel>
       </DockPanel>
@@ -125,26 +125,71 @@
       </DockPanel>
       <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <Grid Margin="0,0,5,0">
+          <StackPanel Name="FilesPage" Visibility="Collapsed"/>
+          <StackPanel Name="HistoryPage" Visibility="Collapsed"/>
           <StackPanel Name="Home">
-          <Border Style="{StaticResource Card}" Background="#140D4B" BorderThickness="0" Padding="23,22">
-              <StackPanel>
-                <TextBlock Name="DeviceStatus" Foreground="#51F6DC" FontSize="13"/>
-                <TextBlock Name="Shortcut" Foreground="White" FontSize="22" FontWeight="SemiBold" Margin="0,12,0,9"/>
-                <TextBlock Name="Gesture" Foreground="#DAE8FF"/>
-              </StackPanel>
+            <Border Name="QuickModes" Background="#E6EAF2" CornerRadius="12" Padding="3" Margin="0,0,0,12">
+              <UniformGrid Columns="2">
+                <UniformGrid.Resources>
+                  <Style TargetType="RadioButton">
+                    <Setter Property="Cursor" Value="Hand"/>
+                    <Setter Property="Foreground" Value="#53647A"/>
+                    <Setter Property="Template"><Setter.Value>
+                      <ControlTemplate TargetType="RadioButton">
+                        <Border Name="Track" Background="Transparent" CornerRadius="9" Padding="5,8">
+                          <ContentPresenter HorizontalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="Background" Value="#F2F5FB"/></Trigger>
+                          <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="White"/><Setter Property="Foreground" Value="#164FA6"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Setter.Value></Setter>
+                  </Style>
+                </UniformGrid.Resources>
+                <RadioButton Name="QuickLive" Content="Live"/>
+                <RadioButton Name="QuickFinal" Content="Final"/>
+              </UniformGrid>
             </Border>
+            <StackPanel Name="DashboardHost"/>
+            <StackPanel Name="TestPanel" Visibility="Collapsed">
+              <TextBlock Text="Проверка диктовки" FontWeight="SemiBold" Margin="0,2,0,0"/>
+              <TextBox Name="Test" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Height="84" FontSize="16" AutomationProperties.Name="Пробная диктовка"/>
+              <Button Name="Clear" HorizontalAlignment="Right" Content="Очистить"/>
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Name="Models" Visibility="Collapsed">
+            <DockPanel>
+              <ComboBox Name="ModelFilter" Width="177" DockPanel.Dock="Right" Margin="12,6,0,13" SelectedIndex="0" AutomationProperties.Name="Показать модели">
+                <ComboBoxItem>Все модели</ComboBoxItem>
+                <ComboBoxItem>Установленные</ComboBoxItem>
+              </ComboBox>
+              <Grid>
+                <TextBox Name="ModelSearch" AutomationProperties.Name="Поиск моделей"/>
+                <TextBlock Name="ModelPlaceholder" IsHitTestVisible="False" Margin="12,4,0,10" Foreground="#61758A" Text="Поиск моделей"/>
+              </Grid>
+            </DockPanel>
+            <TextBlock Name="NoModels" Visibility="Collapsed" Style="{StaticResource Hint}"/>
+            <ItemsControl Name="ModelList"/>
+          </StackPanel>
+          <StackPanel Name="Controls" Visibility="Collapsed">
+            <Border Style="{StaticResource Card}"><StackPanel>
+              <TextBlock Text="Общие" FontWeight="SemiBold" Margin="0,0,0,6"/>
+              <CheckBox Name="Startup" Content="Запускать в трее при входе в Windows"/>
+              <CheckBox Name="Sound" Content="Звук в начале записи"/>
+              <CheckBox Name="CursorStatus" Content="Индикатор у курсора"/>
+              <CheckBox Name="KeepHistory" Content="Сохранять историю и копии файлов"/>
+            </StackPanel></Border>
             <Border Style="{StaticResource Card}"><StackPanel>
               <TextBlock Name="ModeLabel" Text="Вставка" FontWeight="SemiBold"/>
               <ComboBox Name="Mode" AutomationProperties.Name="Режим вставки">
                 <ComboBoxItem>Live · во время диктовки</ComboBoxItem>
                 <ComboBoxItem>Final · после диктовки</ComboBoxItem>
               </ComboBox>
-              <TextBlock Text="Проверка диктовки" FontWeight="SemiBold" Margin="0,2,0,0"/>
-              <TextBox Name="Test" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Height="84" FontSize="16" AutomationProperties.Name="Пробная диктовка"/>
-              <Button Name="Clear" HorizontalAlignment="Right" Content="Очистить"/>
+              <TextBlock Name="ModeHint" Style="{StaticResource Hint}"/>
+              <CheckBox Name="LiveProofreading" Content="Исправлять орфографию и пунктуацию"/>
+              <CheckBox Name="Proofreading" Content="Исправлять орфографию и пунктуацию"/>
             </StackPanel></Border>
-          </StackPanel>
-          <StackPanel Name="Models" Visibility="Collapsed">
             <Border Style="{StaticResource Card}"><StackPanel>
               <TextBlock Text="Устройство" FontWeight="SemiBold"/>
               <ComboBox Name="Backend" AutomationProperties.Name="Ускорение"><ComboBoxItem>Автоматически</ComboBoxItem><ComboBoxItem>Видеокарта · NVIDIA GPU</ComboBoxItem><ComboBoxItem>Процессор · CPU</ComboBoxItem></ComboBox>
@@ -164,14 +209,8 @@
               </DockPanel>
               <ProgressBar Name="CudaProgress" Visibility="Collapsed" Height="5" Margin="0,5,0,0"/>
             </StackPanel></Border>
-            <DockPanel Margin="0,0,0,10">
-              <TextBlock Name="ModelCount" DockPanel.Dock="Right" FontSize="13" Foreground="#53647A"/>
-              <TextBlock Text="Каталог" FontWeight="SemiBold"/>
-            </DockPanel>
-            <ItemsControl Name="ModelList"/>
-          </StackPanel>
-          <StackPanel Name="Controls" Visibility="Collapsed">
             <Border Style="{StaticResource Card}"><StackPanel>
+              <TextBlock Text="Управление" FontWeight="SemiBold" Margin="0,0,0,10"/>
               <DockPanel><Button Name="Key" DockPanel.Dock="Right" AutomationProperties.Name="Изменить горячую клавишу"/><TextBlock Text="Клавиша диктовки"/></DockPanel>
               <ComboBox Name="GestureMode" AutomationProperties.Name="Запуск записи">
                 <ComboBoxItem>Удерживать · отпустить для остановки</ComboBoxItem>
@@ -181,7 +220,33 @@
               <TextBlock Text="Вставка текста"/><ComboBox Name="Output" AutomationProperties.Name="Способ вставки"><ComboBoxItem>Буфер обмена · Ctrl + V</ComboBoxItem><ComboBoxItem>Терминал · Shift + Insert</ComboBoxItem><ComboBoxItem>Набор символов · Unicode</ComboBoxItem></ComboBox>
             </StackPanel></Border>
             <Border Style="{StaticResource Card}"><StackPanel>
-              <CheckBox Name="Sound" Content="Звук в начале записи"/>
+              <TextBlock Text="Интеграции" FontWeight="SemiBold" Margin="0,0,0,6"/>
+              <CheckBox Name="Remote" Content="Использовать внешний API"/>
+              <TextBlock Style="{StaticResource Hint}" Text="При включении аудио отправляется провайдеру. Возможна оплата по его тарифу."/>
+              <StackPanel Name="RemoteFields">
+                <TextBlock Text="Провайдер"/>
+                <ComboBox Name="Provider" AutomationProperties.Name="Провайдер">
+                  <ComboBoxItem>OpenRouter</ComboBoxItem>
+                  <ComboBoxItem>Hugging Face</ComboBoxItem>
+                  <ComboBoxItem>Свой сервер</ComboBoxItem>
+                </ComboBox>
+                <StackPanel Name="CustomUrl">
+                  <TextBlock Text="Адрес API, включая /v1"/><TextBox Name="Url" AutomationProperties.Name="Базовый адрес"/>
+                </StackPanel>
+                <DockPanel Name="CloudModels">
+                  <Button Name="RefreshCloud" Content="Обновить" DockPanel.Dock="Right" Margin="8,6,0,13"/>
+                  <ComboBox Name="CloudModel" AutomationProperties.Name="Облачная модель"/>
+                </DockPanel>
+                <TextBlock Name="CloudNote" Style="{StaticResource Hint}"/>
+                <StackPanel Name="ManualModel">
+                  <TextBlock Text="Модель"/><TextBox Name="RemoteModel" AutomationProperties.Name="Модель API"/>
+                </StackPanel>
+                <TextBlock Text="Ключ API"/><PasswordBox Name="Password" Padding="9" MaxLength="2048" Margin="0,6" AutomationProperties.Name="Ключ API"/>
+                <DockPanel>
+                  <Button Name="Forget" HorizontalAlignment="Right" DockPanel.Dock="Right" Visibility="Collapsed" Content="Удалить ключ" Foreground="#A12F29" Background="#FCECEB"/>
+                  <TextBlock Name="KeyStatus" Style="{StaticResource Hint}"/>
+                </DockPanel>
+              </StackPanel>
             </StackPanel></Border>
           </StackPanel>
           <StackPanel Name="Words" Visibility="Collapsed">
@@ -210,40 +275,10 @@
             </StackPanel></Border>
             <Border Style="{StaticResource Card}"><StackPanel>
               <TextBlock Text="История версий" FontWeight="SemiBold"/>
-              <TextBlock Name="History" Margin="0,8" Text="0.1.3 · Лимиты ресурсов, облачные провайдеры и обновлённый интерфейс."/>
+              <TextBlock Name="History" Margin="0,8" Text="0.1.4 · Автозапуск, общие настройки и новое меню."/>
               <Button Name="Releases" Content="Все версии на GitHub ↗" HorizontalAlignment="Right"/>
             </StackPanel></Border>
             <TextBlock Style="{StaticResource Hint}" Text="Лицензия · PolyForm Noncommercial 1.0.0"/>
-          </StackPanel>
-          <StackPanel Name="Api" Visibility="Collapsed">
-            <Border Style="{StaticResource Card}"><StackPanel>
-              <CheckBox Name="Remote" Content="Использовать внешний API"/>
-              <TextBlock Style="{StaticResource Hint}" Text="При включении аудио отправляется провайдеру. Возможна оплата по его тарифу."/>
-              <StackPanel Name="RemoteFields">
-                <TextBlock Text="Провайдер"/>
-                <ComboBox Name="Provider" AutomationProperties.Name="Провайдер">
-                  <ComboBoxItem>OpenRouter</ComboBoxItem>
-                  <ComboBoxItem>Hugging Face</ComboBoxItem>
-                  <ComboBoxItem>Свой сервер</ComboBoxItem>
-                </ComboBox>
-                <StackPanel Name="CustomUrl">
-                  <TextBlock Text="Адрес API, включая /v1"/><TextBox Name="Url" AutomationProperties.Name="Базовый адрес"/>
-                </StackPanel>
-                <DockPanel Name="CloudModels">
-                  <Button Name="RefreshCloud" Content="Обновить" DockPanel.Dock="Right" Margin="8,6,0,13"/>
-                  <ComboBox Name="CloudModel" AutomationProperties.Name="Облачная модель"/>
-                </DockPanel>
-                <TextBlock Name="CloudNote" Style="{StaticResource Hint}"/>
-                <StackPanel Name="ManualModel">
-                  <TextBlock Text="Модель"/><TextBox Name="RemoteModel" AutomationProperties.Name="Модель API"/>
-                </StackPanel>
-                <TextBlock Text="Ключ API"/><PasswordBox Name="Password" Padding="9" MaxLength="2048" Margin="0,6" AutomationProperties.Name="Ключ API"/>
-                <DockPanel>
-                  <Button Name="Forget" HorizontalAlignment="Right" DockPanel.Dock="Right" Visibility="Collapsed" Content="Удалить ключ" Foreground="#A12F29" Background="#FCECEB"/>
-                  <TextBlock Name="KeyStatus" Style="{StaticResource Hint}"/>
-                </DockPanel>
-              </StackPanel>
-            </StackPanel></Border>
           </StackPanel>
         </Grid>
       </ScrollViewer>
