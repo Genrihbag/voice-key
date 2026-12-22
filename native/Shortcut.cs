@@ -40,6 +40,24 @@ internal sealed partial class Hotkey
     Action<int> capture;
     int candidate;
     int captureVersion;
+    internal static void CheckShortcut(Action<int> assign,Func<int> saved)
+    {
+        using var control=new Control();
+        control.CreateControl();
+        var actions=new List<bool>();
+        using var test=new Hotkey(control,saved(),actions.Add,()=>{},false);
+        test.capture=value=>{assign(value);test.Key=saved();};
+        const int v=(int)Keys.V;
+        if(!test.HandleKey(v,true,0) || !test.HandleKey(v,false,0))throw new Exception("V capture failed");
+        Application.DoEvents();
+        if(actions.Count!=0 || test.Key!=v || test.HandleKey(v,true,Ctrl) || test.HandleKey(v,false,Ctrl))
+            throw new Exception("Capture started dictation or intercepted Ctrl+V");
+        test.HandleKey(v,true,0);
+        test.HandleKey(v,true,0);
+        test.HandleKey(v,false,0);
+        Application.DoEvents();
+        if(actions.Count!=2 || !actions[0] || actions[1] || test.Down)throw new Exception("V press/release failed");
+    }
     public bool Listen(Action<int> finished)
     {
         if(finished!=null && (Active || Down || heldKeys.Count!=0 || physicalKeys.Count!=0 || Modifiers()!=0))return false;

@@ -14,7 +14,7 @@ function Check($exe, [string[]]$params) {
 }
 
 if($Speech -or $Media){
-    $audio=Join-Path $assets 'synthetic.wav'
+    $audio=Join-Path $PWD 'benchmark.wav'
     if((Get-FileHash $audio).Hash -ne '7C72D5D3DF50F079052F3C9635D993FC3231150664512AC505384CD868E18FF4'){
         throw 'Unexpected synthetic fixture'
     }
@@ -33,6 +33,7 @@ if($Speech -or $Media){
     Check .\out\VoiceKey.exe @($sandbox,'cpu',$audio,'synthetic','final','large-v3-turbo')
     Check .\out\VoiceKey.exe @($sandbox,'cuda',$audio,'synthetic','live','large-v3-turbo','idle')
     Check .\out\VoiceKey.exe @($sandbox,'cuda',$audio,'synthetic','final','parakeet-tdt-0.6b-v3-q8_0')
+    Check .\out\VoiceKey.exe @($sandbox,'benchmark','large-v3-turbo','cuda')
     return
 }
 

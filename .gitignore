@@ -9,6 +9,7 @@
 *.exp
 *.wav
 !bubble.wav
+!native/benchmark.wav
 *.mp3
 *.token
 *.log

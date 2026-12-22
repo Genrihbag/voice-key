@@ -82,35 +82,55 @@ internal sealed class Packages
     [DllImport("kernel32.dll",SetLastError=true)]
     static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
     static readonly ulong ram=GetRam();
-    static readonly Task<long> vram=Task.Run(()=>GetVram());
+    static readonly object gpuLock=new object();
+    static readonly Stopwatch gpuAge=new Stopwatch();
+    static (long total,long free,int load) gpuInfo;
+    static long Vram;
+    static Packages()
+    {
+        if(Nvidia)Task.Run(()=>ReadGpu());
+    }
     static ulong GetRam()
     {
         var status=new MemoryStatus {Length=(uint)Marshal.SizeOf(typeof(MemoryStatus))};
         return GlobalMemoryStatusEx(ref status)?status.TotalPhysical:0;
     }
-    static long GetVram()=>GpuQuery("memory.total");
-    public static long GpuReading(string field)=>field=="memory.free" || field=="utilization.gpu"?GpuQuery(field):0;
-    static long GpuQuery(string field)
+    public static (long total,long free,int load) ReadGpu(bool fresh=false)
+    {
+        if(!Nvidia)return default;
+        lock(gpuLock)
+        {
+            if(!fresh && gpuAge.IsRunning && gpuAge.ElapsedMilliseconds<500)return gpuInfo;
+            gpuInfo=GpuQuery();
+            if(gpuInfo.total>0)Vram=gpuInfo.total;
+            gpuAge.Restart();
+            return gpuInfo;
+        }
+    }
+    internal static (long total,long free,int load) ParseGpu(string output)
+    {
+        var fields=output.Trim().Split(',');
+        if(fields.Length!=3 || !long.TryParse(fields[0],out var total) || total<=0 ||
+           !long.TryParse(fields[1],out var free) || free<0 || free>total)return default;
+        return (total,free,int.TryParse(fields[2],out int load) && load>=0 && load<=100?load:-1);
+    }
+    static (long total,long free,int load) GpuQuery()
     {
         try
         {
             string exe=Path.Combine(Environment.SystemDirectory,"nvidia-smi.exe");
-            if(!File.Exists(exe))return 0;
-            using var process=Process.Start(new ProcessStartInfo(exe,"--id=0 --query-gpu="+field+" --format=csv,noheader,nounits") {
+            if(!File.Exists(exe))return default;
+            using var process=Process.Start(new ProcessStartInfo(exe,"--id=0 --query-gpu=memory.total,memory.free,utilization.gpu --format=csv,noheader,nounits") {
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true
             });
-            if(process==null)return 0;
+            if(process==null)return default;
             var output=process.StandardOutput.ReadToEndAsync();
-            if(!process.WaitForExit(1000)){try{process.Kill();}catch{} return 0;}
-            if(process.ExitCode!=0)return 0;
-            long minimum=long.MaxValue;
-            foreach(string line in output.GetAwaiter().GetResult().Split('\n'))
-                if(long.TryParse(line.Trim(),out long value) && value>0)minimum=Math.Min(minimum,value);
-            return minimum==long.MaxValue?0:minimum;
+            if(!process.WaitForExit(3000)){try{process.Kill();}catch{} return default;}
+            if(process.ExitCode!=0)return default;
+            return ParseGpu(output.GetAwaiter().GetResult());
         }
-        catch{return 0;}
+        catch{return default;}
     }
-    static long Vram=>vram.Status==TaskStatus.RanToCompletion?vram.Result:0;
     public static long TotalVramMiB=>Vram;
     public static string HardwareInfo=>"ОЗУ: "+(ram==0?"не определена":(ram/1073741824.0).ToString("0.#")+" ГБ")+
         " · CPU: "+Environment.ProcessorCount+

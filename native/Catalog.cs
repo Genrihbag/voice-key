@@ -271,12 +271,17 @@ internal sealed partial class NativePanel
     void CudaState()
     {
         var cuda=Packages.Cuda;
-        Get<DockPanel>("CudaRow").Visibility=Packages.Nvidia?Visibility.Visible:Visibility.Collapsed;
+        bool selected=Combo("Backend").SelectedIndex==1;
+        Get<DockPanel>("CudaRow").Visibility=Packages.Nvidia || selected?Visibility.Visible:Visibility.Collapsed;
         bool busy=transfers.TryGetValue(cuda.Title,out var tile);
         var button=Get<Button>("CudaButton");
-        button.Visibility=busy || !cuda.Installed?Visibility.Visible:Visibility.Collapsed;
-        button.Content=busy?tile.ActionText:File.Exists(cuda.Location+".part")?"Продолжить":"Скачать";
-        Label("CudaInfo",busy?tile.Progress:cuda.Installed?"Установлено · Whisper и Parakeet":cuda.SizeText+" · для Whisper и Parakeet");
+        bool missing=selected && !cuda.Installed;
+        button.Visibility=busy || (Packages.Nvidia && !cuda.Installed)?Visibility.Visible:Visibility.Collapsed;
+        button.Content=busy?tile.ActionText:File.Exists(cuda.Location+".part")?"Продолжить":selected?"Скачать и включить":"Скачать";
+        Label("CudaTitle",!Packages.Nvidia?"Драйвер NVIDIA не найден":missing?"Для работы на GPU нужна CUDA":"Ускорение NVIDIA · CUDA");
+        Label("CudaInfo",busy?tile.Progress:!Packages.Nvidia?"Пока используется CPU.":
+            missing?cuda.SizeText+" · до установки используется CPU":
+            cuda.Installed?"Установлено · Whisper и Parakeet":cuda.SizeText+" · для Whisper и Parakeet");
         var progress=Get<ProgressBar>("CudaProgress");
         progress.Visibility=busy?Visibility.Visible:Visibility.Collapsed;
         if(busy)progress.Value=tile.Percent;
@@ -376,8 +381,10 @@ internal sealed partial class NativePanel
             var p=next.profiles["Локально"];
             if(m==Packages.Cuda)
             {
-                if(p.acceleration=="auto" && next.current=="Локально")apply(next);
-                Label("Feedback","Ускорение NVIDIA установлено");
+                bool enable=Combo("Backend").SelectedIndex==1 && Packages.Nvidia;
+                if(enable)p.acceleration="cuda";
+                if(enable || (p.acceleration=="auto" && next.current=="Локально"))apply(next);
+                Label("Feedback",enable?"CUDA установлена. Для Whisper и Parakeet выбран GPU.":"Ускорение NVIDIA установлено");
                 return;
             }
             if(m!=null)

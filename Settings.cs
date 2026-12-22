@@ -15,6 +15,7 @@ internal sealed class Profile
     public const string Local = "native";
     public string acceleration {get;set;}="auto";
     public int budget {get;set;}=1;
+    public int idleSeconds {get;set;}=30;
     internal bool fileInput;
     public string dictionary {get;set;}="";
     public int[] topics {get;set;}=Array.Empty<int>();
@@ -107,7 +108,7 @@ internal sealed class Settings
                 protocol="http",secret=profiles["OpenRouter"].secret};
         }
         var local=profiles["Локально"];
-        return new Profile {model=fileModel,acceleration=local.acceleration,budget=local.budget,
+        return new Profile {model=fileModel,acceleration=local.acceleration,budget=local.budget,idleSeconds=local.idleSeconds,
             dictionary=local.dictionary,topics=local.topics,protocol="http",fileInput=true};
     }
     public bool proofreading {get;set;}

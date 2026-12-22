@@ -13,8 +13,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Reflection;
 
-[assembly:AssemblyVersion("0.1.6.0")]
-[assembly:AssemblyFileVersion("0.1.6.0")]
+[assembly:AssemblyVersion("0.1.7.0")]
+[assembly:AssemblyFileVersion("0.1.7.0")]
 internal sealed partial class NativePanel
 {
     public Func<bool> CanUpdate;
@@ -111,7 +111,7 @@ internal sealed partial class NativePanel
         Label("Version","VoiceKey "+currentVersion);
         Label("SidebarVersion","v"+currentVersion);
         var cards=Get<ItemsControl>("ReleaseList");
-        cards.ItemsSource=new[]{new Release{tag_name="v"+currentVersion,body="Версии расшифровок, информация о модели и сохранение настроек."}};
+        cards.ItemsSource=new[]{new Release{tag_name="v"+currentVersion,body="Тест скорости, настройка выгрузки модели и исправления горячих клавиш и CUDA."}};
         var check=Get<Button>("CheckUpdate");
         var fetch=Get<Button>("FetchUpdate");
         Release latest=null;

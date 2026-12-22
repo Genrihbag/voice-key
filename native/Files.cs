@@ -127,6 +127,7 @@ internal sealed partial class NativePanel
     async void RunFile(bool install)
     {
         if(FileBusy || (!install && mediaPath==null))return;
+        if(BenchmarkBusy){FileStatus("Сначала завершите тест скорости.");return;}
         if(!install && CanStartFile?.Invoke()==false){FileStatus("Сначала завершите диктовку.");return;}
         using var job=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         fileJob=job;
@@ -227,7 +228,7 @@ internal sealed partial class NativePanel
         =>Task.Run(async ()=>{
             if(profile.url!=Profile.Local)throw new ArgumentException("Ожидалась локальная модель.");
             var local=new Profile {url=Profile.Local,protocol="http",fileInput=true,model=profile.model,acceleration=profile.acceleration,
-                budget=profile.budget,dictionary=profile.dictionary,topics=profile.topics};
+                budget=profile.budget,idleSeconds=profile.idleSeconds,dictionary=profile.dictionary,topics=profile.topics};
             if(!Packages.Ready(local))throw new IOException("Проверьте установку модели и ускорения.");
             using var stop=new ManualResetEvent(false);
             string result="";

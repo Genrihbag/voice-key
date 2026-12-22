@@ -29,9 +29,12 @@ internal sealed partial class Hotkey : IDisposable
     int pressedKey;
 #endif
 
-    public Hotkey(Control ui,int key,Action<bool> press,Action cancel)
+    public Hotkey(Control ui,int key,Action<bool> press,Action cancel):this(ui,key,press,cancel,true){}
+
+    Hotkey(Control ui,int key,Action<bool> press,Action cancel,bool install)
     {
         this.ui=ui;Key=key;this.press=press;this.cancel=cancel;
+        if(!install)return;
         callback=OnKey;
         hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);
         if(hook==IntPtr.Zero) throw new Win32Exception();
@@ -39,41 +42,44 @@ internal sealed partial class Hotkey : IDisposable
 
     IntPtr OnKey(int code,IntPtr message,IntPtr data)
     {
-        if(code>=0 && (Marshal.ReadInt32(data,8)&0x10)==0)
-        {
-            int vk=Marshal.ReadInt32(data);
-            bool down=message.ToInt32()==0x100 || message.ToInt32()==0x104;
-#if NATIVE
-            bool fresh=down ? physicalKeys.Add(vk) : physicalKeys.Remove(vk);
-            if(CaptureShortcut(vk,down))return (IntPtr)1;
-            bool trigger=Down && vk==pressedKey ||
-                !Down && down && fresh && !Paused && Matches(Key,vk,Modifiers());
-            if(trigger)
-#else
-            if(vk==Key && (!Paused || Down))
-#endif
-            {
-                if(Down!=down)
-                {
-                    Down=down;
-#if NATIVE
-                    if(down)pressedKey=vk;
-#endif
-                    ui.BeginInvoke(new Action(()=>press(down)));
-                }
-                return (IntPtr)1;
-            }
-            if(vk==27 && (Active || escape))
-            {
-                if(down && !escape) ui.BeginInvoke(cancel);
-                escape=down;
-                return (IntPtr)1;
-            }
-        }
+        if(code>=0 && (Marshal.ReadInt32(data,8)&0x10)==0 &&
+           HandleKey(Marshal.ReadInt32(data),message.ToInt32()==0x100 || message.ToInt32()==0x104))
+            return (IntPtr)1;
         return CallNextHookEx(hook,code,message,data);
     }
 
-    public void Dispose()=>UnhookWindowsHookEx(hook);
+    bool HandleKey(int vk,bool down,int? modifiers=null)
+    {
+#if NATIVE
+        bool fresh=down ? physicalKeys.Add(vk) : physicalKeys.Remove(vk);
+        if(CaptureShortcut(vk,down))return true;
+        bool trigger=Down && vk==pressedKey ||
+            !Down && down && fresh && !Paused && Matches(Key,vk,modifiers??Modifiers());
+        if(trigger)
+#else
+        if(vk==Key && (!Paused || Down))
+#endif
+        {
+            if(Down!=down)
+            {
+                Down=down;
+#if NATIVE
+                if(down)pressedKey=vk;
+#endif
+                ui.BeginInvoke(new Action(()=>press(down)));
+            }
+            return true;
+        }
+        if(vk==27 && (Active || escape))
+        {
+            if(down && !escape) ui.BeginInvoke(cancel);
+            escape=down;
+            return true;
+        }
+        return false;
+    }
+
+    public void Dispose(){if(hook!=IntPtr.Zero)UnhookWindowsHookEx(hook);}
 }
 
 internal sealed class Destination

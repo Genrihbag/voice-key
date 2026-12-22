@@ -259,6 +259,14 @@
             <Border Style="{StaticResource Card}"><StackPanel>
               <TextBlock Text="Устройство" FontWeight="SemiBold"/>
               <ComboBox Name="Backend" AutomationProperties.Name="Ускорение"><ComboBoxItem>Автоматически</ComboBoxItem><ComboBoxItem>Видеокарта · NVIDIA GPU</ComboBoxItem><ComboBoxItem>Процессор · CPU</ComboBoxItem></ComboBox>
+              <DockPanel Name="CudaRow" Margin="0,0,0,6">
+                <Button Name="CudaButton" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,0,0" Content="Скачать"/>
+                <StackPanel>
+                  <TextBlock Name="CudaTitle" Text="Ускорение NVIDIA · CUDA" FontWeight="SemiBold"/>
+                  <TextBlock Name="CudaInfo" Style="{StaticResource Hint}"/>
+                </StackPanel>
+              </DockPanel>
+              <ProgressBar Name="CudaProgress" Visibility="Collapsed" Height="5" Margin="0,0,0,10"/>
               <TextBlock Name="Hardware" Style="{StaticResource Hint}" Margin="0,0,0,8"/>
               <TextBlock Text="Лимиты движка"/>
               <ComboBox Name="Limits" AutomationProperties.Name="Лимиты движка">
@@ -266,14 +274,15 @@
                 <ComboBoxItem>Обычный · 50% CPU, 6 ГБ памяти</ComboBoxItem>
                 <ComboBoxItem>Производительный · 75% CPU, 8 ГБ памяти</ComboBoxItem>
               </ComboBox>
-              <DockPanel Name="CudaRow">
-                <Button Name="CudaButton" DockPanel.Dock="Right" Margin="10,0,0,0" Content="Скачать"/>
-                <StackPanel>
-                  <TextBlock Text="Ускорение NVIDIA · CUDA" FontWeight="SemiBold"/>
-                  <TextBlock Name="CudaInfo" Style="{StaticResource Hint}"/>
-                </StackPanel>
-              </DockPanel>
-              <ProgressBar Name="CudaProgress" Visibility="Collapsed" Height="5" Margin="0,5,0,0"/>
+              <TextBlock Text="Выгружать модель при простое"/>
+              <ComboBox Name="IdleTime" SelectedValuePath="Tag" AutomationProperties.Name="Выгрузка модели при простое">
+                <ComboBoxItem Tag="30">Через 30 секунд</ComboBoxItem>
+                <ComboBoxItem Tag="120">Через 2 минуты</ComboBoxItem>
+                <ComboBoxItem Tag="300">Через 5 минут</ComboBoxItem>
+                <ComboBoxItem Tag="900">Через 15 минут</ComboBoxItem>
+                <ComboBoxItem Tag="0">Не выгружать</ComboBoxItem>
+              </ComboBox>
+              <TextBlock Style="{StaticResource Hint}" Text="Пока модель в памяти, повторная диктовка начинается быстрее." Margin="0"/>
             </StackPanel></Border>
             <Border Style="{StaticResource Card}"><StackPanel>
               <TextBlock Text="Управление" FontWeight="SemiBold" Margin="0,0,0,10"/>

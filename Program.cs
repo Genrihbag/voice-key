@@ -164,7 +164,7 @@ internal sealed class VoiceKey : ApplicationContext
         },null,Timeout.Infinite,false);
         panel.CanStartFile=()=>!quitting && !hotkey.Down && jobs.All(j=>j.done);
         panel.CopyPending=()=>CopyRemainder(jobs.FirstOrDefault(j=>j.Pending && j.notified));
-        panel.CanUpdate=()=>!quitting && !hotkey.Down && jobs.Count==0 && !delivering && !panel.FileBusy && !panel.Exporting;
+        panel.CanUpdate=()=>!quitting && !hotkey.Down && jobs.Count==0 && !delivering && !panel.FileBusy && !panel.BenchmarkBusy && !panel.Exporting;
         panel.ExitForUpdate=()=>{
             quitting=true;
             ui.BeginInvoke(new Action(ExitThread));
@@ -281,6 +281,7 @@ internal sealed class VoiceKey : ApplicationContext
         if(!down || quitting || hotkey.Paused)return;
 #if NATIVE
         if(panel.FileBusy){Warn("Дождитесь окончания обработки файла.");return;}
+        if(panel.BenchmarkBusy){Warn("Дождитесь окончания теста скорости или отмените его.");return;}
         if(!Packages.Ready(settings.Active())){Warn("Открой VoiceKey и скачай модель.");Open();return;}
 #endif
         if(jobs.Count>=8){Warn("Очередь заполнена. Забери готовые тексты из трея.");return;}

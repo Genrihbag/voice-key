@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-internal static class Engine
+internal static partial class Engine
 {
     static readonly object gate=new object();
     static Process process;
@@ -19,16 +19,33 @@ internal static class Engine
     static int budget;
     static bool gpu;
     static volatile bool closed;
-    static int previewSamples;
-    const int IdleSeconds=30;
+    static bool busyGpu;
+    static int idleSeconds=30;
     static readonly Stopwatch idle=new Stopwatch();
     static readonly Timer release=new Timer(_=>{
-        lock(gate)
-            if(idle.IsRunning && idle.Elapsed.TotalSeconds>=IdleSeconds)Stop();
+        lock(gate)ScheduleRelease();
     },null,Timeout.Infinite,Timeout.Infinite);
     public static volatile string Status="Ожидание";
     public static volatile string Device="";
     static Lexicon lexicon;
+
+    static void ScheduleRelease()
+    {
+        if(!idle.IsRunning || idleSeconds==0)
+        {
+            release.Change(Timeout.Infinite,Timeout.Infinite);
+            return;
+        }
+        long remaining=idleSeconds*1000L-idle.ElapsedMilliseconds;
+        if(remaining<=0)Stop();
+        else release.Change(remaining,Timeout.Infinite);
+    }
+
+    static void SetIdleTime(Profile p)
+    {
+        idleSeconds=p.idleSeconds>=0 && p.idleSeconds<=900?p.idleSeconds:30;
+        ScheduleRelease();
+    }
 
     public static void Prepare(Profile p)
     {
@@ -37,6 +54,7 @@ internal static class Engine
             {
                 if(closed)return;
                 if(active!=null && (p.url!=Profile.Local || active!=p.model || Packages.UseGpu(p)!=gpu || budget!=p.budget))Stop();
+                else SetIdleTime(p);
             }
         });
     }
@@ -46,6 +64,7 @@ internal static class Engine
         active=null;
         Device="";
         idle.Reset();
+        release.Change(Timeout.Infinite,Timeout.Infinite);
         if(process!=null)
         {
             try
@@ -100,13 +119,14 @@ internal static class Engine
         }
         gpu=backend==Packages.Cuda;
     }
-    static void Start(Profile p)
+    static long Start(Profile p,bool benchmark=false)
     {
         if(closed)throw new OperationCanceledException();
         var model=Packages.Model(p);
         bool requested=Packages.UseGpu(p);
         bool reuse=active==p.model && process!=null && !process.HasExited;
-        var free=requested?Packages.GpuReading("memory.free"):0;
+        var stats=requested?Packages.ReadGpu(benchmark):default;
+        var free=stats.free;
         bool enough=!requested || free>=(reuse && gpu?1024:model.GpuBudget);
         if(!enough && p.acceleration=="cuda")
         {
@@ -114,8 +134,8 @@ internal static class Engine
             throw new IOException(free==0?"Не удалось проверить VRAM. Выберите «Автоматически».":$"Свободно {free} МБ VRAM. Выберите CPU или освободите видеопамять.");
         }
         bool useGpu=requested && enough;
-        previewSamples=useGpu && Packages.GpuReading("utilization.gpu")>=75?64000:25600;
-        if(reuse && gpu==useGpu && budget==p.budget)return;
+        busyGpu=useGpu && stats.load>=75;
+        if(reuse && gpu==useGpu && budget==p.budget)return free;
         Stop();
         Status="Загрузка "+model.Title+"…";
         try
@@ -126,6 +146,7 @@ internal static class Engine
             budget=p.budget;
             Device=gpu?"GPU":requested?"CPU · резерв":"CPU";
             Status=model.Title+" · "+Device;
+            return free;
         }
         catch(Exception e)
         {
@@ -254,9 +275,16 @@ internal static class Engine
         }
         return words.Length>prior.Length?" "+string.Join(" ",words.Skip(prior.Length)):"";
     }
+    internal static int PreviewDelay(bool onGpu,bool busy,long decodeMs)
+    {
+        if(!onGpu)return 800;
+        if(busy)return 2000;
+        // Keep preview work near a third of wall time, even on slower laptops.
+        return (int)Math.Max(500,Math.Min(2000,decodeMs*3));
+    }
+
     static void Consume(Profile p,BlockingCollection<byte[]> queue,Action<string,bool,string> publish,CancellationToken cancel)
     {
-        Start(p);
         lexicon=new Lexicon(p.dictionary,p.topics);
         bool live=p.protocol=="ws",fast=gpu || Packages.Model(p)==Packages.Giga || p.model.StartsWith("parakeet");
         int maxBytes=32000*(p.fileInput?28:12);
@@ -327,8 +355,9 @@ internal static class Engine
                 if(quiet>=pauseFrames && length>=64000){Finish();continue;}
                 if(length>=maxBytes){Finish(true);continue;}
                 if(!live || !fast || length<next || length>32000*10 || quiet>=8 || voiced<5 || queue.Count>0 || queue.IsAddingCompleted)continue;
-                next=length+previewSamples;
+                var elapsed=Stopwatch.StartNew();
                 var current=Decode(pcm,length,previous==""?lastPhrase:previous);
+                next=length+32*PreviewDelay(gpu,busyGpu,elapsed.ElapsedMilliseconds);
                 cancel.ThrowIfCancellationRequested();
                 string prefix=Stable(previous,current);
                 if(prefix.Length>sent.Length && prefix.StartsWith(sent,StringComparison.Ordinal))
@@ -366,11 +395,15 @@ internal static class Engine
             lock(gate)
             {
                 idle.Reset();
-                try {Consume(p,queue,publish,cancel);}
+                try
+                {
+                    Start(p);
+                    Consume(p,queue,publish,cancel);
+                }
                 finally
                 {
                     idle.Restart();
-                    release.Change(IdleSeconds*1000+100,Timeout.Infinite);
+                    SetIdleTime(p);
                 }
             }
         }

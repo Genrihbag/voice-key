@@ -28,6 +28,7 @@ internal sealed partial class NativePanel
         using var stream=typeof(NativePanel).Assembly.GetManifestResourceStream("dashboard");
         dashboard=(StackPanel)XamlReader.Load(stream);
         Get<StackPanel>("DashboardHost").Children.Add(dashboard);
+        InitBenchmark();
         Dash<Button>("CopyPending").Click+=(s,e)=>CopyPending?.Invoke();
         PendingStatus(pendingLabel);
         var picker=Dash<ComboBox>("QuickModel");
@@ -78,6 +79,9 @@ internal sealed partial class NativePanel
         var cfg=read();
         var p=cfg.Active();
         bool local=p.url==Profile.Local;
+        Dash<ComboBox>("QuickModel").IsEnabled=!BenchmarkBusy;
+        Dash<Button>("Benchmark").IsEnabled=BenchmarkBusy || (local && Packages.Ready(p));
+        Dash<Button>("TryVoice").IsEnabled=!BenchmarkBusy;
         var model=local?Packages.Model(p):null;
         Dash<TextBlock>("ModelTitle").Text=local?model.Title+" · "+model.Precision:p.model;
         string state=Engine.Status,backend=Engine.Device;
@@ -91,8 +95,7 @@ internal sealed partial class NativePanel
         Dash<TextBlock>("Advice").Text="Рекомендуем для "+(gpu?"GPU":"CPU")+": "+Packages.Recommended(gpu).Title+".";
         if(hotkey==null || !dashboard.IsVisible || window.WindowState==WindowState.Minimized)return;
         ReadSystemLoad();
-        long total=Packages.TotalVramMiB;
-        if(total>0 && !readingVram && DateTime.UtcNow>=nextVram)ReadVideoMemory(total);
+        if(Packages.Nvidia && !readingVram && !BenchmarkBusy && DateTime.UtcNow>=nextVram)ReadVideoMemory();
     }
 
     [DllImport("kernel32.dll")]
@@ -126,15 +129,15 @@ internal sealed partial class NativePanel
         else Meter("Ram",0,"—");
     }
 
-    async void ReadVideoMemory(long total)
+    async void ReadVideoMemory()
     {
         readingVram=true;
         nextVram=DateTime.UtcNow.AddSeconds(5);
         try
         {
-            long free=await Task.Run(()=>Packages.GpuReading("memory.free"));
+            var info=await Task.Run(()=>Packages.ReadGpu());
             if(closing || !dashboard.IsVisible)return;
-            if(free>0 && free<=total)MemoryMeter("Vram",total/1024.0,free/1024.0);
+            if(info.total>0)MemoryMeter("Vram",info.total/1024.0,info.free/1024.0);
             else Meter("Vram",0,"—");
         }
         finally {readingVram=false;}

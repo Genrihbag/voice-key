@@ -33,7 +33,6 @@ internal sealed partial class NativePanel : IDisposable
     TextBox Input(string id)=>Get<TextBox>(id);
     void Label(string id,string value)=>Get<TextBlock>(id).Text=value;
     readonly Hotkey hotkey;
-    int key;
     bool listening;
     bool WantsCuda=>Combo("Backend").SelectedIndex!=2 && Packages.Nvidia;
     public NativePanel(Hotkey hotkey,Func<Settings> read,Action<Settings> apply,Func<string> status)
@@ -49,7 +48,22 @@ internal sealed partial class NativePanel : IDisposable
         if(!listening)return;
         hotkey.Listen(null);
         listening=false;
-        Get<Button>("Key").Content=Hotkey.Describe(key);
+        Get<Button>("Key").Content=Hotkey.Describe(read().key);
+    }
+
+    void SetShortcut(int value)
+    {
+        EndCapture();
+        try
+        {
+            var next=Snapshot();
+            next.key=value;
+            apply(next);
+            Label("Feedback","Клавиша диктовки сохранена");
+        }
+        catch(Exception ex){Label("Feedback",ex.Message);}
+        Get<Button>("Key").Content=Hotkey.Describe(read().key);
+        RefreshDashboard();
     }
 
     public void Open(bool settings=false)
@@ -88,12 +102,11 @@ internal sealed partial class NativePanel : IDisposable
         var local=cfg.profiles["Локально"];
         foreach(var page in pages)
             Get<RadioButton>(page+"Tab").Checked+=(s,e)=>Page(page);
-        key=cfg.key;
         var shortcut=Get<Button>("Key");
-        shortcut.Content=Hotkey.Describe(key);
+        shortcut.Content=Hotkey.Describe(cfg.key);
         shortcut.Click+=(s,e)=>{
             if(listening){EndCapture();return;}
-            listening=hotkey.Listen(value=>{key=value;EndCapture();});
+            listening=hotkey.Listen(SetShortcut);
             if(listening)shortcut.Content="Нажмите клавиши…";
             else Label("Feedback","Завершите запись и отпустите клавиши.");
         };
@@ -107,7 +120,7 @@ internal sealed partial class NativePanel : IDisposable
         Combo("Output").SelectedIndex=Array.IndexOf(outputs,cfg.output);
         Combo("Mode").SelectedIndex=local.protocol=="ws"?0:1;
         Combo("Backend").SelectedIndex=Math.Max(0,Array.IndexOf(backends,local.acceleration));
-        foreach(var name in new[]{"Backend","Limits","Mic","Mode","GestureMode","Output","HistoryDays","Provider","CloudModel"})
+        foreach(var name in new[]{"Backend","Limits","IdleTime","Mic","Mode","GestureMode","Output","HistoryDays","Provider","CloudModel"})
         {
             Combo(name).PreviewMouseWheel+=(s,e)=>{
                 var box=(ComboBox)s;
@@ -118,6 +131,8 @@ internal sealed partial class NativePanel : IDisposable
             };
         }
         Combo("Limits").SelectedIndex=local.budget>=0 && local.budget<=2?local.budget:1;
+        Combo("IdleTime").SelectedValue=local.idleSeconds.ToString();
+        if(Combo("IdleTime").SelectedIndex<0)Combo("IdleTime").SelectedIndex=0;
         Combo("GestureMode").SelectedIndex=cfg.hold?0:1;
         Switch("Sound").IsChecked=cfg.sounds;
         Switch("CursorStatus").IsChecked=cfg.cursorStatus;
@@ -345,7 +360,7 @@ internal sealed partial class NativePanel : IDisposable
                 return;
             }
             var next=new Settings {
-                key=this.key,device=int.Parse((string)Combo("Mic").SelectedValue),
+                key=cfg.key,device=int.Parse((string)Combo("Mic").SelectedValue),
                 output=outputs[Combo("Output").SelectedIndex],sounds=Switch("Sound").IsChecked==true,
                 hold=Combo("GestureMode").SelectedIndex==0,
                 keepHistory=Switch("KeepHistory").IsChecked==true,fileModel=cfg.fileModel,
@@ -356,7 +371,10 @@ internal sealed partial class NativePanel : IDisposable
             };
             var local=next.Active();
             local.acceleration=backends[Combo("Backend").SelectedIndex];
+            bool pendingGpu=local.acceleration=="cuda" && (!Packages.Nvidia || !Packages.Cuda.Installed);
+            if(pendingGpu)local.acceleration=cfg.profiles["Локально"].acceleration=="cpu"?"cpu":"auto";
             local.budget=Combo("Limits").SelectedIndex;
+            local.idleSeconds=int.Parse((string)Combo("IdleTime").SelectedValue);
             local.protocol=Combo("Mode").SelectedIndex==0?"ws":"http";
             local.model=cfg.profiles["Локально"].model;
             local.dictionary=Input("Dictionary").Text;
@@ -377,11 +395,6 @@ internal sealed partial class NativePanel : IDisposable
                 next.profiles[ProviderId]=p;
                 if(ProviderId=="OpenRouter")next.routerModels=Combo("CloudModel").Items.Cast<string>().ToArray();
                 next.current=ProviderId;
-            }
-            else
-            {
-                if(Packages.Model(local)!=Packages.Giga && local.acceleration=="cuda" && (!Packages.Nvidia || !Packages.Cuda.Installed))
-                {Page("Controls");throw new ArgumentException(Packages.Nvidia?"Скачайте ускорение NVIDIA.":"Видеокарта NVIDIA не обнаружена.");}
             }
             if(hotkey!=null && next.historyDays>0 && (cfg.historyDays==0 || next.historyDays<cfg.historyDays) &&
                 MessageBox.Show(window,$"Удалить из истории записи и копии файлов старше {next.historyDays} дней?",
@@ -406,7 +419,11 @@ internal sealed partial class NativePanel : IDisposable
                     throw new IOException("Не удалось изменить автозапуск: "+ex.Message,ex);
                 }
             }
-            Refresh();State();Label("Feedback","Настройки сохранены");
+            Refresh();State();
+            Label("Feedback",!pendingGpu?"Настройки сохранены":!Packages.Nvidia?
+                "Настройки сохранены. Для GPU нужен драйвер NVIDIA.":
+                transfers.ContainsKey(Packages.Cuda.Title)?"Настройки сохранены. GPU включится после загрузки CUDA.":
+                "Настройки сохранены. Чтобы включить GPU, скачайте CUDA.");
         }
         catch(Exception e){Label("Feedback",e.Message);}
     }
@@ -492,6 +509,7 @@ internal sealed partial class NativePanel : IDisposable
         foreach(string name in panel.pages)
         {
             panel.Page(name);
+            if(name=="Controls")panel.Combo("Backend").SelectedIndex=1;
             if(name=="FilesPage")
             {
                 panel.FileControl<Border>("Result").Visibility=Visibility.Visible;
@@ -564,7 +582,7 @@ internal sealed partial class NativePanel : IDisposable
                 encoder.Save(output);
             }
         }
-        if(panel.key!=163 || panel.Combo("Mic").SelectedValue==null || panel.Get<ItemsControl>("ModelList").Items.Count!=Packages.Models.Select(m=>m.Title).Distinct().Count() ||
+        if(cfg.key!=163 || panel.Combo("Mic").SelectedValue==null || panel.Get<ItemsControl>("ModelList").Items.Count!=Packages.Models.Select(m=>m.Title).Distinct().Count() ||
            panel.Get<ItemsControl>("TopicList").Items.Count!=Lexicon.Names.Count)throw new Exception("Invalid UI bindings");
         panel.Page("FilesPage");
         panel.ChooseMedia(typeof(NativePanel).Assembly.Location);
@@ -590,8 +608,26 @@ internal sealed partial class NativePanel : IDisposable
             throw new Exception("Download blocked settings or search");
         if(panel.Get<Button>("Forget").Visibility!=Visibility.Collapsed)throw new Exception("Missing API key should not offer deletion");
         panel.Page("Controls");
+        panel.SetShortcut(256 | (int)Forms.Keys.Space);
+        panel.Combo("Backend").SelectedIndex=1;
+        panel.Switch("Sound").IsChecked=false;
+        panel.Save();
+        bool cudaReady=Packages.Nvidia && Packages.Cuda.Installed;
+        if(cfg.sounds || cfg.key!=288 || !Hotkey.Matches(cfg.key,32,256) ||
+           cfg.Active().acceleration!=(cudaReady?"cuda":"auto") ||
+           panel.Get<DockPanel>("CudaRow").Visibility!=Visibility.Visible ||
+           (!cudaReady && !panel.Get<TextBlock>("Feedback").Text.StartsWith("Настройки сохранены")) ||
+           (Packages.Nvidia && !cudaReady && panel.Get<Button>("CudaButton").Visibility!=Visibility.Visible))
+            throw new Exception("GPU selection blocked unrelated settings");
+        Console.WriteLine(cudaReady?"OK: installed CUDA selection":"OK: Ctrl+Space and settings saved without CUDA");
         panel.Combo("Backend").SelectedIndex=Packages.Nvidia && Packages.Cuda.Installed?1:0;
+        panel.Combo("IdleTime").SelectedValue="0";
         panel.Switch("CursorStatus").IsChecked=true;
+        Hotkey.CheckShortcut(panel.SetShortcut,()=>cfg.key);
+        if(cfg.key!=86 || cfg.cursorStatus || panel.Get<Button>("Key").Content.ToString()!="V" ||
+           panel.Dash<TextBlock>("Keys").Text!="V" || !Hotkey.Matches(cfg.key,86,0) ||
+           Hotkey.Matches(cfg.key,86,256) || Hotkey.Matches(cfg.key,163,0))
+            throw new Exception("Shortcut did not take effect independently");
         panel.Save();
         if(panel.Get<StackPanel>("Controls").Visibility!=Visibility.Visible || !cfg.cursorStatus ||
             cfg.Active().acceleration!=(Packages.Nvidia && Packages.Cuda.Installed?"cuda":"auto"))
@@ -602,8 +638,16 @@ internal sealed partial class NativePanel : IDisposable
             new Settings().Save(settingsPath);
             cfg.Save(settingsPath);
             var reloaded=Settings.Load(settingsPath);
-            if(reloaded.Active().acceleration!=cfg.Active().acceleration || !reloaded.cursorStatus)
+            if(reloaded.Active().acceleration!=cfg.Active().acceleration || !reloaded.cursorStatus || reloaded.key!=86 ||
+               reloaded.Active().idleSeconds!=0 || reloaded.FileProfile().idleSeconds!=0)
                 throw new Exception("Device and overlay settings lost after restart");
+            using var reopened=new NativePanel(null,()=>reloaded,_=>{},()=>"Проверка");
+            reopened.Create();
+            reopened.Page("Home");
+            if(reopened.Dash<TextBlock>("Keys").Text!="V" || reopened.Get<Button>("Key").Content.ToString()!="V" ||
+               reopened.Combo("IdleTime").SelectedValue as string!="0")
+                throw new Exception("Shortcut display after restart");
+            Console.WriteLine("OK: V capture, hold, release, Ctrl+V passthrough and settings reload");
         }
         finally {File.Delete(settingsPath);}
         panel.Switch("Remote").IsChecked=true;

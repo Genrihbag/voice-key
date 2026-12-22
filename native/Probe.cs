@@ -139,8 +139,37 @@ internal static class Probe
             if(args[2]=="resources")
             {
                 var p=new Profile();
-                if(p.budget!=1)throw new Exception("Default budget changed");
-                Console.WriteLine("Default resource profile OK");
+                if(p.budget!=1 || p.idleSeconds!=30)throw new Exception("Default resource profile changed");
+                var sample=Packages.ParseGpu("8192, 4100, 0\r\n");
+                if(sample.free!=4100 || sample.total!=8192 || sample.load!=0 ||
+                   Packages.ParseGpu("8192, 4096, [N/A]").free!=4096 ||
+                   Packages.ParseGpu("4096, 8192, 30").free!=0 ||
+                   Packages.ParseGpu("N/A").free!=0)throw new Exception("GPU sample");
+                if(Engine.PreviewDelay(true,false,100)!=500 || Engine.PreviewDelay(true,false,400)!=1200 ||
+                   Engine.PreviewDelay(true,true,80)!=2000 || Engine.PreviewDelay(false,false,100)!=800)
+                    throw new Exception("Live timing");
+                try
+                {
+                    Engine.Benchmark(new Profile{url=Providers.OpenRouter},new Progress<string>(),CancellationToken.None);
+                    throw new Exception("Remote benchmark allowed");
+                }
+                catch(InvalidOperationException){}
+                Console.WriteLine("OK: GPU readings, Live timing, default timeout and local-only benchmark");
+                return 0;
+            }
+            if(args[2]=="benchmark")
+            {
+                Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
+                var test=new Profile{model=args[3],acceleration=args[4],idleSeconds=0};
+                var result=Engine.Benchmark(test,new Progress<string>(),CancellationToken.None);
+                if(result.Count<8 || Engine.Device!=(test.acceleration=="cuda"?"GPU":"CPU"))
+                    throw new Exception("Benchmark result missing");
+                if(Array.IndexOf(args,"report")>=0)
+                    foreach(var row in result)Console.WriteLine(row.Key+": "+row.Value);
+                test.idleSeconds=1;
+                Engine.Prepare(test);
+                if(!SpinWait.SpinUntil(()=>Engine.Device=="",5000))throw new Exception("Changed idle timeout ignored");
+                Console.WriteLine("OK: benchmark and worker release");
                 return 0;
             }
             if(args[2]=="pause")
