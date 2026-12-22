@@ -4,7 +4,7 @@
     <StackPanel>
       <DockPanel>
         <Button Name="ModelsLink" DockPanel.Dock="Right" Content="Скачать модель" Background="Transparent" Padding="8,5"/>
-        <TextBlock Text="Модель для файлов" FontWeight="SemiBold"/>
+        <TextBlock Text="Модель для файлов · Final" FontWeight="SemiBold"/>
       </DockPanel>
       <ComboBox Name="FileModels" SelectedValuePath="Tag" AutomationProperties.Name="Модель для файлов"/>
       <TextBlock Name="ModelHint" Style="{DynamicResource Hint}" Margin="0,0,0,14"/>
@@ -15,6 +15,11 @@
       <Border Background="#F3F6FB" CornerRadius="10" Padding="14">
         <DockPanel>
           <Button Name="Pick" DockPanel.Dock="Right" Content="Выбрать файл" Margin="12,0,0,0"/>
+          <Button Name="Detach" DockPanel.Dock="Right" Visibility="Collapsed" Padding="10" Margin="6,0,0,0"
+                  Background="Transparent" ToolTip="Открепить файл" AutomationProperties.Name="Открепить файл">
+            <Path Stroke="#B53B50" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Data="M0,0 L10,10 M10,0 L0,10"/>
+          </Button>
           <Path Stroke="#3164AA" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round"
                 VerticalAlignment="Center" Margin="0,0,12,0" Data="M1,10 V14 M6,5 V19 M11,1 V23 M16,7 V17 M21,10 V14"/>
           <TextBlock Name="Filename" Text="Перетащите аудио или видео" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>

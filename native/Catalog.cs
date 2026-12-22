@@ -110,6 +110,38 @@ internal sealed partial class NativePanel
         Input("ModelSearch").TextChanged+=(s,e)=>Models();
         Input("ModelSearch").IsKeyboardFocusWithinChanged+=(s,e)=>Placeholder("Model");
         Combo("ModelFilter").SelectionChanged+=(s,e)=>Models();
+        Combo("ModelSort").SelectionChanged+=(s,e)=>Models();
+        Get<ItemsControl>("RouterList").AddHandler(Button.ClickEvent,new RoutedEventHandler(RouterClick));
+        Get<Button>("RouterConnect").Click+=async(s,e)=>{
+            if(read().RouterConnected)
+            {
+                var button=(Button)s;
+                button.IsEnabled=false;
+                try
+                {
+                    var ids=await Providers.Models(Providers.OpenRouter,lifetime.Token);
+                    if(closing || !read().RouterConnected)return;
+                    if(ids.Length==0)throw new IOException("Пустой каталог.");
+                    var next=Snapshot();
+                    next.routerModels=ids;
+                    apply(next);
+                    if(ProviderId=="OpenRouter")SelectProvider();
+                    Models();
+                    if(Get<StackPanel>("FilesPage").Visibility==Visibility.Visible)ShowFiles();
+                }
+                catch(Exception){if(!closing)Label("Feedback","Не удалось обновить каталог OpenRouter.");}
+                finally {button.IsEnabled=true;}
+                return;
+            }
+            Page("Controls");
+            Switch("Remote").IsChecked=true;
+            bool same=ProviderId=="OpenRouter";
+            Combo("Provider").SelectedIndex=0;
+            RemoteFields();
+            if(same && hotkey!=null)RefreshCloud();
+            Get<ScrollViewer>("Scroll").ScrollToBottom();
+        };
+        Get<Button>("ConnectOnly").Click+=(s,e)=>ConnectRouter();
         Get<Button>("CudaButton").Click+=(s,e)=>Transfer(VisibleTile(new Tile{Model=Packages.Cuda,Title="Ускорение NVIDIA"}));
     }
 
@@ -124,13 +156,29 @@ internal sealed partial class NativePanel
         var recommended=Packages.Recommended(gpu);
         Placeholder("Model");
         var query=Input("ModelSearch").Text.Trim();
-        bool installed=Combo("ModelFilter").SelectedIndex==1;
-        var groups=Packages.Models.Where(m=>(!installed || m.Available) &&
+        int filter=Combo("ModelFilter").SelectedIndex,sort=Combo("ModelSort").SelectedIndex;
+        bool installed=filter==1;
+        string family=filter>=4?((ComboBoxItem)Combo("ModelFilter").SelectedItem).Content.ToString():"";
+        var groups=Packages.Models.Where(m=>filter!=3 && m.Title.StartsWith(family,StringComparison.Ordinal) && (!installed || m.Available) &&
             (m.Title+" "+m.Id+" "+m.Precision).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0)
             .GroupBy(m=>m.Title).ToArray();
-        Get<TextBlock>("NoModels").Visibility=groups.Length==0?Visibility.Visible:Visibility.Collapsed;
+        var cfg=read();
+        bool connected=cfg.RouterConnected;
+        Combo("ModelSort").IsEnabled=filter!=3;
+        var online=RouterIds(cfg).Where(id=>(filter==0 || filter==3) &&
+            ("OpenRouter "+id).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0)
+            .OrderBy(id=>id,StringComparer.OrdinalIgnoreCase).Select(id=>{
+                bool voice=cfg.current=="OpenRouter" && p.model==id,file=cfg.fileModel==Settings.RouterPrefix+id;
+                return new {Id=id,CanVoice=!voice,CanFile=!file,VoiceLabel=voice?"Диктовка ✓":"Для диктовки",FileLabel=file?"Файлы ✓":"Для файлов"};
+            }).ToArray();
+        bool showRouter=online.Length>0 || filter==3 && !connected;
+        Get<ItemsControl>("RouterList").ItemsSource=online;
+        Get<StackPanel>("RouterSection").Visibility=showRouter?Visibility.Visible:Visibility.Collapsed;
+        Get<Button>("RouterConnect").Content=connected?"Обновить список":"Подключить";
+        Get<TextBlock>("LocalHeading").Visibility=groups.Length>0 && showRouter?Visibility.Visible:Visibility.Collapsed;
+        Get<TextBlock>("NoModels").Visibility=groups.Length==0 && !showRouter?Visibility.Visible:Visibility.Collapsed;
         Label("NoModels",installed && query==""?"Нет установленных моделей":"Ничего не найдено");
-        Get<ItemsControl>("ModelList").ItemsSource=groups.Select(group=>{
+        var rows=groups.Select(group=>{
             var variants=group.ToArray();
             if(!selections.TryGetValue(group.Key,out var selected) || !variants.Contains(selected))
                 selected=variants.FirstOrDefault(m=>p.model==m.Id && m.Available) ??
@@ -142,7 +190,69 @@ internal sealed partial class NativePanel
             if(variants.Contains(visible.Model))return visible;
             tile.Enabled=false;
             return tile;
-        }).OrderByDescending(t=>t.Active).ThenByDescending(t=>t.Recommended).ToArray();
+        });
+        Get<ItemsControl>("ModelList").ItemsSource=(sort==1?rows.OrderBy(t=>t.Title):
+            sort==2?rows.OrderBy(t=>t.Model.Size):sort==3?rows.OrderByDescending(t=>t.Model.Size):
+            rows.OrderByDescending(t=>t.Active).ThenByDescending(t=>t.Recommended)).ToArray();
+    }
+
+    static string[] RouterIds(Settings cfg)
+    {
+        if(!cfg.RouterConnected)return Array.Empty<string>();
+        return (cfg.routerModels??Array.Empty<string>()).Append(cfg.profiles["OpenRouter"].model)
+            .Where(id=>!string.IsNullOrWhiteSpace(id)).Distinct().ToArray();
+    }
+
+    void ConnectRouter()
+    {
+        try
+        {
+            if(ProviderId!="OpenRouter")return;
+            var next=Snapshot();
+            if(!(Combo("CloudModel").SelectedItem is string id))throw new ArgumentException("Сначала загрузите список моделей.");
+            if(!next.RouterConnected)next.profiles["OpenRouter"]=new Profile{url=Providers.OpenRouter,model=id,protocol="http"};
+            var key=Get<PasswordBox>("Password").Password.Trim();
+            if(key!="")next.profiles["OpenRouter"].SetKey(key);
+            if(!next.RouterConnected)throw new ArgumentException("Введите ключ OpenRouter.");
+            next.routerModels=Combo("CloudModel").Items.Cast<string>().ToArray();
+            apply(next);
+            Switch("Remote").IsChecked=next.current!="Локально";
+            Combo("Provider").SelectedIndex=next.current=="Hugging Face"?1:next.current=="API"?2:0;
+            SelectProvider();
+            Combo("ModelFilter").SelectedIndex=3;
+            Models();Page("Models");
+        }
+        catch(Exception ex){Label("Feedback",ex.Message);}
+    }
+
+    void RouterClick(object sender,RoutedEventArgs e)
+    {
+        if(!(e.OriginalSource is Button b) || !(b.Tag is string id))return;
+        try
+        {
+            var next=Snapshot();
+            if(!RouterIds(next).Contains(id))return;
+            if(b.Name=="ForFile")
+            {
+                if(FileBusy)throw new InvalidOperationException("Сначала завершите обработку файла.");
+                next.fileModel=Settings.RouterPrefix+id;
+                apply(next);
+            }
+            else if(b.Name=="ForVoice")
+            {
+                if(MessageBox.Show(window,"Отправлять диктовку в OpenRouter после остановки записи? Возможна оплата.",
+                    id,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                next.current="OpenRouter";
+                next.Active().model=id;
+                next.Active().protocol="http";
+                apply(next);
+                Switch("Remote").IsChecked=true;
+                Combo("Provider").SelectedIndex=0;
+                SelectProvider();
+            }
+            Models();State();
+        }
+        catch(Exception ex){Label("Feedback",ex.Message);}
     }
 
     void Describe(Tile t)
@@ -272,8 +382,10 @@ internal sealed partial class NativePanel
             }
             if(m!=null)
             {
+                if(string.IsNullOrEmpty(next.fileModel))next.fileModel=Packages.Model(p).Available?p.model:m.Id;
                 if(!tile.Installed && Packages.Ready(next.Active()))
                 {
+                    if(string.IsNullOrEmpty(read().fileModel))apply(next);
                     Label("Feedback",tile.Title+" · установлено");
                     return;
                 }

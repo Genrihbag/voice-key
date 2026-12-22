@@ -37,7 +37,13 @@ internal sealed partial class NativePanel : IDisposable
     bool listening;
     bool WantsCuda=>Combo("Backend").SelectedIndex!=2 && Packages.Nvidia;
     public NativePanel(Hotkey hotkey,Func<Settings> read,Action<Settings> apply,Func<string> status)
-    {this.hotkey=hotkey;this.read=read;this.apply=apply;this.status=status;}
+    {
+        this.hotkey=hotkey;this.read=read;this.apply=apply;this.status=status;
+        if(hotkey==null)return;
+        retention.Tick+=(s,e)=>CheckRetention();
+        retention.Start();
+        CheckRetention();
+    }
     void EndCapture()
     {
         if(!listening)return;
@@ -189,6 +195,7 @@ internal sealed partial class NativePanel : IDisposable
     void RemoteFields()
     {
         Get<StackPanel>("RemoteFields").Visibility=Switch("Remote").IsChecked==true?Visibility.Visible:Visibility.Collapsed;
+        Get<Button>("ConnectOnly").Visibility=Cloud && ProviderId=="OpenRouter"?Visibility.Visible:Visibility.Collapsed;
         Get<StackPanel>("CustomUrl").Visibility=Get<StackPanel>("ManualModel").Visibility=ProviderId=="API"?Visibility.Visible:Visibility.Collapsed;
         Get<DockPanel>("CloudModels").Visibility=Get<TextBlock>("CloudNote").Visibility=Cloud?Visibility.Visible:Visibility.Collapsed;
         Combo("Mode").Visibility=Cloud?Visibility.Collapsed:Visibility.Visible;
@@ -204,11 +211,11 @@ internal sealed partial class NativePanel : IDisposable
         cfg.profiles.TryGetValue(ProviderId,out var p);
         Input("Url").Text=ProviderId=="API"?p?.url??"":"";
         Input("RemoteModel").Text=p?.model??"";
-        Combo("CloudModel").ItemsSource=p==null?Array.Empty<string>():new[]{p.model};
-        Combo("CloudModel").SelectedIndex=p==null?-1:0;
+        Combo("CloudModel").ItemsSource=ProviderId=="OpenRouter" && cfg.RouterConnected?RouterIds(cfg):p==null?Array.Empty<string>():new[]{p.model};
+        Combo("CloudModel").SelectedItem=p?.model;
         RemoteFields();KeyState();
         Label("CloudNote","Текст после остановки записи.");
-        if(Cloud && window.IsVisible && hotkey!=null)RefreshCloud();
+        if(Cloud && window.IsVisible && hotkey!=null && p==null)RefreshCloud();
     }
     async void RefreshCloud()
     {
@@ -297,11 +304,23 @@ internal sealed partial class NativePanel : IDisposable
         try
         {
             var cfg=read();
+            if(Get<StackPanel>("Words").Visibility==Visibility.Visible)
+            {
+                var updated=Snapshot();
+                var terms=updated.profiles["Локально"];
+                terms.dictionary=Input("Dictionary").Text;
+                new Lexicon(terms.dictionary,terms.topics);
+                apply(updated);
+                Label("Feedback","Словарь сохранён");
+                return;
+            }
             var next=new Settings {
                 key=this.key,device=int.Parse((string)Combo("Mic").SelectedValue),
                 output=outputs[Combo("Output").SelectedIndex],sounds=Switch("Sound").IsChecked==true,
                 hold=Combo("GestureMode").SelectedIndex==0,
                 keepHistory=Switch("KeepHistory").IsChecked==true,fileModel=cfg.fileModel,
+                historyDays=int.Parse((string)Combo("HistoryDays").SelectedValue),
+                routerModels=cfg.routerModels,
                 liveProofreading=Switch("LiveProofreading").IsChecked==true,
                 proofreading=Switch("Proofreading").IsChecked==true,cursorStatus=Switch("CursorStatus").IsChecked==true
             };
@@ -326,6 +345,7 @@ internal sealed partial class NativePanel : IDisposable
                 else if(exists && old.url==p.url)p.secret=old.secret;
                 if(Cloud && p.secret=="")throw new ArgumentException("Введите API-ключ провайдера.");
                 next.profiles[ProviderId]=p;
+                if(ProviderId=="OpenRouter")next.routerModels=Combo("CloudModel").Items.Cast<string>().ToArray();
                 next.current=ProviderId;
             }
             else
@@ -333,7 +353,11 @@ internal sealed partial class NativePanel : IDisposable
                 if(Packages.Model(local)!=Packages.Giga && local.acceleration=="cuda" && (!Packages.Nvidia || !Packages.Cuda.Installed))
                 {Page("Controls");throw new ArgumentException(Packages.Nvidia?"Скачайте ускорение NVIDIA.":"Видеокарта NVIDIA не обнаружена.");}
             }
+            if(hotkey!=null && next.historyDays>0 && (cfg.historyDays==0 || next.historyDays<cfg.historyDays) &&
+                MessageBox.Show(window,$"Удалить из истории записи и копии файлов старше {next.historyDays} дней?",
+                    "Автоудаление",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             apply(next);
+            if(next.historyDays!=cfg.historyDays)CheckRetention();
             Get<PasswordBox>("Password").Clear();KeyState();
             bool enabled=Switch("Startup").IsChecked==true;
             if(enabled!=startup)
@@ -414,7 +438,7 @@ internal sealed partial class NativePanel : IDisposable
     }
     public void Dispose()
     {
-        closing=true;lifetime.Cancel();timer?.Stop();window?.Close();flyout?.Close();
+        closing=true;retention.Stop();lifetime.Cancel();timer?.Stop();window?.Close();flyout?.Close();
     }
     public static void Check()
     {
@@ -449,11 +473,23 @@ internal sealed partial class NativePanel : IDisposable
             {
                 var list=panel.historyList;
                 var row=(ContentPresenter)list.ItemContainerGenerator.ContainerFromIndex(0);
+                var expand=(System.Windows.Controls.Primitives.ToggleButton)list.ItemTemplate.FindName("Expand",row);
+                FitHistoryRow(expand);
+                if(expand.IsEnabled)throw new Exception("Short history entry expanded");
                 var delete=(Button)list.ItemTemplate.FindName("Delete",row);
                 delete.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,delete));
                 if(list.Items.Count!=0)throw new Exception("History delete");
-                panel.Remember("Проверка истории. Вторая фраза.",DateTime.Now,"Диктовка");
+                panel.Remember(string.Concat(Enumerable.Repeat("Длинная запись. ",15)),DateTime.Now,"Диктовка");
                 root.UpdateLayout();
+                row=(ContentPresenter)list.ItemContainerGenerator.ContainerFromIndex(0);
+                expand=(System.Windows.Controls.Primitives.ToggleButton)list.ItemTemplate.FindName("Expand",row);
+                FitHistoryRow(expand);
+                if(!expand.IsEnabled)throw new Exception("Clipped history entry cannot expand");
+                cfg.historyDays=30;
+                panel.Remember("Старая запись",DateTime.Now.AddDays(-31),"Диктовка");
+                panel.CheckRetention();
+                if(list.Items.Count!=1 || !((Transcript)list.Items[0]).Text.StartsWith("Длинная"))throw new Exception("History retention");
+                cfg.historyDays=0;
             }
             var image=new RenderTargetBitmap(850,710,96,96,PixelFormats.Pbgra32);
             image.Render(root);
@@ -463,6 +499,17 @@ internal sealed partial class NativePanel : IDisposable
         }
         if(panel.key!=163 || panel.Combo("Mic").SelectedValue==null || panel.Get<ItemsControl>("ModelList").Items.Count!=Packages.Models.Select(m=>m.Title).Distinct().Count() ||
            panel.Get<ItemsControl>("TopicList").Items.Count!=Lexicon.Names.Count)throw new Exception("Invalid UI bindings");
+        panel.Page("FilesPage");
+        panel.ChooseMedia(typeof(NativePanel).Assembly.Location);
+        var detach=panel.FileControl<Button>("Detach");
+        if(detach.Visibility!=Visibility.Visible)throw new Exception("No file removal action");
+        panel.FileControl<TextBox>("Transcript").Text="Пример";
+        detach.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,detach));
+        panel.Page("Home");
+        panel.Page("FilesPage");
+        if(panel.mediaPath!=null || panel.FileControl<Button>("Start").IsEnabled ||
+           detach.Visibility!=Visibility.Collapsed || panel.FileControl<TextBlock>("Filename").ToolTip!=null ||
+           panel.FileControl<TextBox>("Transcript").Text!="Пример")throw new Exception("File did not detach cleanly");
         panel.Page("Words");
         var tile=(Tile)panel.Get<ItemsControl>("ModelList").Items[0];
         using var cts=new CancellationTokenSource();
@@ -473,8 +520,24 @@ internal sealed partial class NativePanel : IDisposable
            panel.Get<ItemsControl>("TopicList").Items.Count!=1 || !panel.Combo("Backend").IsEnabled)
             throw new Exception("Download blocked settings or search");
         if(panel.Get<Button>("Forget").Visibility!=Visibility.Collapsed)throw new Exception("Missing API key should not offer deletion");
+        panel.Page("Controls");
         panel.Switch("Remote").IsChecked=true;
         panel.Combo("Limits").SelectedIndex=0;
+        panel.Combo("CloudModel").ItemsSource=new[]{"test/voice","test/file"};
+        panel.Combo("CloudModel").SelectedIndex=0;
+        panel.Get<PasswordBox>("Password").Password="test-only";
+        panel.ConnectRouter();
+        if(cfg.current!="Локально" || panel.Get<ItemsControl>("RouterList").Items.Count!=2)
+            throw new Exception("Connecting changed dictation");
+        panel.Page("FilesPage");
+        panel.FileModels.SelectedValue=Settings.RouterPrefix+"test/file";
+        if(cfg.FileProfile().model!="test/file" || cfg.Active().url!=Profile.Local)
+            throw new Exception("File selection changed dictation");
+        var noKey=panel.Snapshot();
+        noKey.profiles["OpenRouter"].secret="";
+        try {noKey.FileProfile();throw new Exception("Missing key silently changed file provider");}
+        catch(InvalidOperationException){}
+        panel.Switch("Remote").IsChecked=true;
         foreach(var url in new[]{Providers.OpenRouter,Providers.HuggingFace})
         {
             panel.Combo("Provider").SelectedIndex=url==Providers.OpenRouter?0:1;
@@ -482,21 +545,33 @@ internal sealed partial class NativePanel : IDisposable
             panel.Combo("CloudModel").SelectedIndex=0;
             panel.Get<PasswordBox>("Password").Password="test-only";
             panel.Save();
-            if(cfg.Active().url!=url || cfg.Active().protocol!="http" || cfg.Active().model!="test/model" ||
+            if(panel.Snapshot().FileProfile().model!="test/file" || cfg.Active().url!=url || cfg.Active().protocol!="http" || cfg.Active().model!="test/model" ||
                cfg.Active().Key()!="test-only")throw new Exception("Provider profile failed");
         }
         panel.Switch("Remote").IsChecked=false;
         panel.Save();
         if(cfg.Active().url!=Profile.Local || cfg.Active().budget!=0 || cfg.profiles.Count!=3)
             throw new Exception("Local profile failed");
+        panel.Combo("ModelFilter").SelectedIndex=0;
         panel.Input("ModelSearch").Text="gIgAaM";
         var models=panel.Get<ItemsControl>("ModelList");
         if(models.Items.Count!=1 || ((Tile)models.Items[0]).Model!=Packages.Giga)throw new Exception("Model search");
         panel.Input("ModelSearch").Clear();
         panel.transfers.Clear();
+        panel.Combo("ModelSort").SelectedIndex=2;
+        var sizes=models.Items.Cast<Tile>().Select(t=>t.Model.Size).ToArray();
+        if(!sizes.SequenceEqual(sizes.OrderBy(size=>size)))throw new Exception("Size sorting");
         panel.Combo("ModelFilter").SelectedIndex=1;
         if(models.Items.Count!=Packages.Models.Where(m=>m.Available).Select(m=>m.Title).Distinct().Count() ||
            models.Items.Cast<Tile>().Any(t=>!t.Installed))throw new Exception("Installed models");
-        Console.WriteLine("OK: seven pages, model filters, dictionaries and settings");
+        if(Packages.Giga.Available)
+        {
+            panel.Page("FilesPage");
+            panel.FileModels.SelectedValue=Packages.Giga.Id;
+            var restored=panel.Snapshot();
+            if(restored.FileProfile().model!=Packages.Giga.Id || restored.Active().model==Packages.Giga.Id)
+                throw new Exception("Independent local models");
+        }
+        Console.WriteLine("OK: seven pages, history, file selection, independent models and settings");
     }
 }

@@ -28,6 +28,7 @@ internal sealed partial class NativePanel
         FileControl<Button>("ModelsLink").Click+=(s,e)=>Page("Models");
         FileControl<Button>("Install").Click+=(s,e)=>RunFile(true);
         FileControl<Button>("Start").Click+=(s,e)=>RunFile(false);
+        FileControl<Button>("Detach").Click+=(s,e)=>ChooseMedia(null);
         FileControl<Button>("Cancel").Click+=(s,e)=>{
             FileStatus("Отмена…");
             FileControl<Button>("Cancel").IsEnabled=false;
@@ -61,12 +62,17 @@ internal sealed partial class NativePanel
         FileModels.Items.Clear();
         foreach(var model in Packages.Models.Where(m=>m.Available))
             FileModels.Items.Add(new ComboBoxItem {Tag=model.Id,Content=model.Title+"  ·  "+model});
-        FileModels.SelectedValue=read().fileModel;
-        if(FileModels.SelectedIndex<0)FileModels.SelectedValue=read().profiles["Локально"].model;
-        if(FileModels.SelectedIndex<0 && FileModels.Items.Count>0)FileModels.SelectedIndex=0;
+        int localCount=FileModels.Items.Count;
+        var cfg=read();
+        foreach(var id in RouterIds(cfg).OrderBy(x=>x))
+            FileModels.Items.Add(new ComboBoxItem {Tag=Settings.RouterPrefix+id,Content="OpenRouter · "+id});
+        FileModels.SelectedValue=cfg.fileModel;
+        if(string.IsNullOrEmpty(cfg.fileModel) && localCount>0)
+        {
+            FileModels.SelectedValue=cfg.profiles["Локально"].model;
+            if(FileModels.SelectedIndex<0)FileModels.SelectedIndex=0;
+        }
         FileModels.SelectionChanged+=SaveFileModel;
-        FileControl<TextBlock>("ModelHint").Text=FileModels.SelectedIndex<0?
-            "Скачайте локальную модель.":read().keepHistory?"В истории останутся текст и зашифрованная копия файла.":"История отключена.";
         FileControls();
     }
 
@@ -78,6 +84,7 @@ internal sealed partial class NativePanel
             var next=Snapshot();
             next.fileModel=SelectedFileModel;
             apply(next);
+            FileControls();
         }
         catch(Exception ex){ShowFiles();FileStatus(ex.Message);}
     }
@@ -85,10 +92,17 @@ internal sealed partial class NativePanel
     void FileControls()
     {
         bool installed=Packages.Media.Installed;
+        bool cloud=FileModels.SelectedIndex>=0 && SelectedFileModel.StartsWith(Settings.RouterPrefix,StringComparison.Ordinal);
+        FileControl<TextBlock>("ModelHint").Text=FileModels.SelectedIndex<0?
+            (FileModels.Items.Count==0?"Скачайте модель или подключите OpenRouter.":"Выберите доступную модель."):
+            cloud?"Аудио отправляется в OpenRouter. Возможна оплата.":
+            read().keepHistory?"В истории останутся текст и зашифрованная копия файла.":"История отключена.";
         FileControl<DockPanel>("Decoder").Visibility=installed?Visibility.Collapsed:Visibility.Visible;
         FileControl<Button>("Install").IsEnabled=FileControl<Button>("Pick").IsEnabled=!FileBusy;
+        FileControl<Button>("Detach").Visibility=mediaPath!=null && !FileBusy?Visibility.Visible:Visibility.Collapsed;
         FileModels.IsEnabled=!FileBusy && FileModels.Items.Count>0;
         var start=FileControl<Button>("Start");
+        start.Content=cloud?"Отправить в OpenRouter":"Расшифровать";
         start.IsEnabled=installed && mediaPath!=null && FileModels.SelectedIndex>=0;
         start.Visibility=FileBusy?Visibility.Collapsed:Visibility.Visible;
         var cancel=FileControl<Button>("Cancel");
@@ -99,19 +113,23 @@ internal sealed partial class NativePanel
     void ChooseMedia(string path)
     {
         if(FileBusy)return;
-        if(!LocalMedia(path)){FileStatus("Выберите файл на этом компьютере.");return;}
+        if(path!=null && !LocalMedia(path)){FileStatus("Выберите файл на этом компьютере.");return;}
         mediaPath=path;
         var name=FileControl<TextBlock>("Filename");
-        name.ToolTip=name.Text=Path.GetFileName(path);
-        FileControl<Border>("Result").Visibility=Visibility.Collapsed;
-        FileControl<TextBox>("Transcript").Clear();
+        name.ToolTip=Path.GetFileName(path);
+        name.Text=Path.GetFileName(path)??"Перетащите аудио или видео";
+        if(path!=null)
+        {
+            FileControl<Border>("Result").Visibility=Visibility.Collapsed;
+            FileControl<TextBox>("Transcript").Clear();
+        }
         FileStatus("");
         FileControls();
     }
 
     async void RunFile(bool install)
     {
-        if(FileBusy)return;
+        if(FileBusy || (!install && mediaPath==null))return;
         if(!install && CanStartFile?.Invoke()==false){FileStatus("Сначала завершите диктовку.");return;}
         using var job=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         fileJob=job;
@@ -129,12 +147,26 @@ internal sealed partial class NativePanel
                 FileStatus("FFmpeg установлен");
                 return;
             }
-            FileStatus("Распознавание…");
-            FileControl<Border>("Result").Visibility=Visibility.Collapsed;
-            var profile=Snapshot().profiles["Локально"];
-            profile.model=SelectedFileModel;
+            var selection=Snapshot();
+            selection.fileModel=SelectedFileModel;
+            var profile=selection.FileProfile();
             using var source=File.Open(mediaPath,FileMode.Open,FileAccess.Read,FileShare.Read);
-            var text=await TranscribeMedia(mediaPath,profile,job.Token,progress);
+            string text;
+            if(profile.url==Providers.OpenRouter)
+            {
+                if(MessageBox.Show(window,"Отправить аудио из «"+Path.GetFileName(mediaPath)+"» в OpenRouter?\nМодель: "+profile.model+
+                    "\nДлинные записи отправляются частями. Возможна оплата.","Расшифровка в облаке",
+                    MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)
+                {FileStatus("");return;}
+                FileStatus("Отправка аудио в OpenRouter…");
+                text=await Task.Run(()=>CloudMedia(mediaPath,wav=>Providers.Transcribe(profile,wav,job.Token)
+                    .GetAwaiter().GetResult(),job.Token,progress));
+            }
+            else
+            {
+                FileStatus("Распознавание…");
+                text=await TranscribeMedia(mediaPath,profile,job.Token,progress);
+            }
             job.Token.ThrowIfCancellationRequested();
             if(string.IsNullOrWhiteSpace(text)){FileStatus("Речь не обнаружена.");return;}
             FileControl<TextBox>("Transcript").Text=text;
@@ -173,9 +205,39 @@ internal sealed partial class NativePanel
     internal static Task<string> CheckMedia(string path,Profile profile,CancellationToken cancel)
         =>TranscribeMedia(path,profile,cancel,null);
 
+    internal static string CloudMedia(string path,Func<byte[],string> transcribe,CancellationToken cancel,IProgress<string> progress)
+    {
+        using var stop=new ManualResetEvent(false);
+        using var buffer=new MemoryStream();
+        buffer.Position=44;
+        var result=new System.Text.StringBuilder();
+        int quiet=0;
+        void Flush()
+        {
+            if(buffer.Length<=44)return;
+            cancel.ThrowIfCancellationRequested();
+            var text=transcribe(Speech.Wav(buffer)).Trim();
+            if(text.Length>0)result.Append(result.Length==0?text:Engine.JoinPhrase(result[result.Length-1],text,true));
+            buffer.SetLength(0);
+            buffer.Position=44;
+            quiet=0;
+        }
+        DecodeMedia(path,block=>{
+            buffer.Write(block,0,block.Length);
+            if(buffer.Length<60*32000)return;
+            bool silence=true;
+            for(int i=0;i+1<block.Length;i+=2)
+                if(Math.Abs((int)BitConverter.ToInt16(block,i))>400){silence=false;break;}
+            quiet=silence?quiet+1:0;
+            if(quiet>=15 || buffer.Length>=90*32000)Flush();
+        },stop,cancel,progress);
+        Flush();
+        return Proofreader.FormatFile(result.ToString());
+    }
+
     static Task<string> TranscribeMedia(string path,Profile profile,CancellationToken cancel,IProgress<string> progress)
         =>Task.Run(async ()=>{
-            if(profile.url!=Profile.Local)throw new ArgumentException("Для файлов нужна локальная модель.");
+            if(profile.url!=Profile.Local)throw new ArgumentException("Ожидалась локальная модель.");
             var local=new Profile {url=Profile.Local,protocol="http",fileInput=true,model=profile.model,acceleration=profile.acceleration,
                 budget=profile.budget,dictionary=profile.dictionary,topics=profile.topics};
             if(!Packages.Ready(local))throw new IOException("Проверьте установку модели и ускорения.");

@@ -134,7 +134,7 @@ internal static class Engine
             throw new IOException(Status,e);
         }
     }
-    static string Decode(byte[] data,int length,string draft)
+    static string Decode(byte[] data,int length,string draft,bool file=false)
     {
         var prompt=Encoding.UTF8.GetBytes(lexicon.Prompt(draft));
         string Pass(bool full)
@@ -143,6 +143,7 @@ internal static class Engine
             writer.Write(prompt.Length);writer.Write(prompt);writer.Flush();
             return Clean(Read().Trim());
         }
+        if(file && !gpu && active!=Packages.Giga.Id && !active.StartsWith("parakeet"))return Pass(true);
         var first=Pass(false);
         if(gpu || active==Packages.Giga.Id || active.StartsWith("parakeet") || !HasLoop(first))return first;
         return Choose(first,Pass(true));
@@ -177,8 +178,32 @@ internal static class Engine
         var a=Words(before);
         var b=Words(combined);
         if(a.Length==0 || b.Length<=a.Length || !a.SequenceEqual(b.Take(a.Length)))return null;
-        int pos=Regex.Matches(combined,@"[\p{L}\d]+")[a.Length].Index;
+        var matches=Regex.Matches(combined,@"[\p{L}\d]+");
+        int pos=matches[a.Length].Index;
+        var prior=matches[a.Length-1];
+        int end=prior.Index+prior.Length;
+        // A joint pass can recover a missing mark, but cannot replace one already inserted.
+        if(char.IsLetterOrDigit(before[before.Length-1]) && end<pos &&
+           Regex.IsMatch(combined.Substring(end,pos-end),@"^[.,!?…;:]+\s*$"))
+            return combined.Substring(end,pos-end).Trim()+" "+combined.Substring(pos);
         return combined.Substring(pos);
+    }
+
+    internal static string JoinPhrase(char last,string next,bool pause)
+    {
+        if(next.Length==0)return "";
+        if(".,!?…;:".IndexOf(next[0])>=0)return next;
+        if(".!?…".IndexOf(last)>=0)
+            return " "+(Regex.IsMatch(next,@"^[а-яё]+\b")?char.ToUpperInvariant(next[0])+next.Substring(1):next);
+        bool bare=char.IsLetterOrDigit(last);
+        if(Regex.IsMatch(next,@"^(А|Но|Поэтому|Зато|Однако|Чтобы|Потому что|Хотя|Если|Когда|И|Или)\b"))
+        {
+            string mark=bare && !Regex.IsMatch(next,@"^(И|Или)\b")?",":"";
+            return mark+" "+char.ToLowerInvariant(next[0])+next.Substring(1);
+        }
+        if(pause && bare && Regex.IsMatch(next,@"^[А-ЯЁ][а-яё]+\s+[а-яё]"))
+            return ". "+next;
+        return " "+next;
     }
 
     static int QuietCut(byte[] pcm,int size)
@@ -234,15 +259,18 @@ internal static class Engine
         Start(p);
         lexicon=new Lexicon(p.dictionary,p.topics);
         bool live=p.protocol=="ws",fast=gpu || Packages.Model(p)==Packages.Giga || p.model.StartsWith("parakeet");
-        var pcm=new byte[32000*20];
+        int maxBytes=32000*(p.fileInput?28:12);
+        var pcm=new byte[maxBytes+640];
         int length=0,quiet=0,voiced=0,next=32000;
         var transcript=new StringBuilder();
         string sent="",previous="",lastPhrase="";
         byte[] context=null;
+        bool paused=false;
         void Emit(string suffix)
         {
             if(suffix.Length==0)return;
-            if(sent.Length==0 && transcript.Length>0)suffix=" "+suffix;
+            if(sent.Length==0 && transcript.Length>0)
+                suffix=JoinPhrase(transcript[transcript.Length-1],suffix,paused);
             transcript.Append(suffix);
             if(live)publish(suffix,false,null);
         }
@@ -259,13 +287,16 @@ internal static class Engine
                     Buffer.BlockCopy(context,0,joined,0,context.Length);
                     Buffer.BlockCopy(pcm,0,joined,context.Length,cut);
                     text=AfterPhrase(lastPhrase,Decode(joined,joined.Length,draft));
+                    if(sent.Length>0 && text!=null)text=text.TrimStart(' ','.',',','!','?','…',';',':');
                 }
-                if(text==null)text=Decode(pcm,cut,draft);
+                if(text==null)text=Decode(pcm,cut,draft,p.fileInput);
+                else paused=false;
                 lastPhrase=text;
-                context=fast && text!=""?new byte[cut]:null;
+                context=!p.fileInput && fast && text!=""?new byte[cut]:null;
                 if(context!=null)Buffer.BlockCopy(pcm,0,context,0,cut);
                 cancel.ThrowIfCancellationRequested();
                 Emit(Remaining(sent,text));
+                if(text.Length>0)paused=!split;
             }
             else context=null;
             length-=cut;
@@ -291,9 +322,10 @@ internal static class Engine
                 if(length+n>pcm.Length)Finish();
                 Buffer.BlockCopy(data,offset,pcm,length,n);length+=n;
                 Measure(data,offset,n);
-                // In both modes decode finished phrases while the microphone keeps recording.
-                if(quiet>=20 && length>=64000){Finish();continue;}
-                if(length>=32000*12){Finish(true);continue;}
+                // Files can wait through short pauses so the model hears both sides of a sentence.
+                int pauseFrames=p.fileInput && length<18*32000?80:20;
+                if(quiet>=pauseFrames && length>=64000){Finish();continue;}
+                if(length>=maxBytes){Finish(true);continue;}
                 if(!live || !fast || length<next || length>32000*10 || quiet>=8 || voiced<5 || queue.Count>0 || queue.IsAddingCompleted)continue;
                 next=length+previewSamples;
                 var current=Decode(pcm,length,previous==""?lastPhrase:previous);
@@ -308,7 +340,8 @@ internal static class Engine
             }
         }
         Finish();
-        publish(transcript.ToString(),true,null);
+        var result=transcript.ToString();
+        publish(p.fileInput?Proofreader.FormatFile(result):result,true,null);
     }
     public static async Task Run(Profile p,Action<Action<byte[]>> record,ManualResetEvent stop,
         Action<string,bool,string> publish,CancellationToken cancel,Task turn)

@@ -92,7 +92,24 @@ internal sealed class Settings
     public Dictionary<string,Profile> profiles { get; set; } = new Dictionary<string,Profile> { ["Локально"]=new Profile {model="large-v3-turbo"} };
     public string current { get; set; }="Локально";
     public bool keepHistory {get;set;}=true;
+    public int historyDays {get;set;}
     public string fileModel {get;set;}="";
+    public string[] routerModels {get;set;}=Array.Empty<string>();
+    public const string RouterPrefix="openrouter:";
+    public bool RouterConnected=>profiles.TryGetValue("OpenRouter",out var p) &&
+        p.url==Providers.OpenRouter && !string.IsNullOrEmpty(p.secret);
+    public Profile FileProfile()
+    {
+        if(fileModel.StartsWith(RouterPrefix,StringComparison.Ordinal))
+        {
+            if(!RouterConnected)throw new InvalidOperationException("Подключите OpenRouter в настройках.");
+            return new Profile {url=Providers.OpenRouter,model=fileModel.Substring(RouterPrefix.Length),
+                protocol="http",secret=profiles["OpenRouter"].secret};
+        }
+        var local=profiles["Локально"];
+        return new Profile {model=fileModel,acceleration=local.acceleration,budget=local.budget,
+            dictionary=local.dictionary,topics=local.topics,protocol="http",fileInput=true};
+    }
     public bool proofreading {get;set;}
     public bool liveProofreading {get;set;}
     public bool cursorStatus {get;set;}
@@ -117,6 +134,7 @@ internal sealed class Settings
         if (!Hotkey.Valid(value.key))value.key=163;
         if(!value.profiles.TryGetValue("Локально",out var local) || local.url!=Profile.Local)
             throw new InvalidDataException("Проверьте локальный профиль VoiceKey.");
+        if(string.IsNullOrEmpty(value.fileModel) && Packages.Model(local).Available)value.fileModel=local.model;
         if(value.current=="OpenRouter" && value.Active().url!=Providers.OpenRouter ||
            value.current=="Hugging Face" && value.Active().url!=Providers.HuggingFace)
             throw new InvalidDataException("Адрес провайдера изменён.");

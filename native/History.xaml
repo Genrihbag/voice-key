@@ -29,8 +29,7 @@
                         Data="M0,4 H16 M5,4 V1 H11 V4 M2,4 L3,17 H13 L14,4 M6,7 V14 M10,7 V14"/>
                 </Button>
               </StackPanel>
-              <ToggleButton x:Name="Expand" Cursor="Hand" AutomationProperties.Name="{Binding Caption}"
-                            ToolTip="Развернуть или свернуть текст">
+              <ToggleButton x:Name="Expand" AutomationProperties.Name="{Binding Caption}">
                 <ToggleButton.Template>
                   <ControlTemplate TargetType="ToggleButton">
                     <DockPanel Background="Transparent">
@@ -43,6 +42,13 @@
                       </StackPanel>
                     </DockPanel>
                     <ControlTemplate.Triggers>
+                      <Trigger Property="IsEnabled" Value="True">
+                        <Setter Property="Cursor" Value="Hand"/>
+                        <Setter Property="ToolTip" Value="Развернуть или свернуть текст"/>
+                      </Trigger>
+                      <Trigger Property="IsEnabled" Value="False">
+                        <Setter TargetName="Arrow" Property="Visibility" Value="Collapsed"/>
+                      </Trigger>
                       <Trigger Property="IsChecked" Value="True">
                         <Setter TargetName="Preview" Property="Visibility" Value="Collapsed"/>
                         <Setter TargetName="Arrow" Property="Data" Value="M0,5 L5,0 10,5"/>

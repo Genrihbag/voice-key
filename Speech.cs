@@ -57,6 +57,18 @@ internal static class Speech
         }
     }
 
+    internal static byte[] Wav(MemoryStream buffer)
+    {
+        var writer=new BinaryWriter(buffer);
+        int size=(int)buffer.Length-44;
+        buffer.Position=0;
+        writer.Write(Encoding.ASCII.GetBytes("RIFF")); writer.Write(size+36);
+        writer.Write(Encoding.ASCII.GetBytes("WAVEfmt ")); writer.Write(16); writer.Write((short)1);
+        writer.Write((short)1); writer.Write(16000); writer.Write(32000); writer.Write((short)2);
+        writer.Write((short)16); writer.Write(Encoding.ASCII.GetBytes("data")); writer.Write(size);
+        return buffer.ToArray();
+    }
+
     static async Task<string> Upload(Profile profile, Action<Action<byte[]>> record, CancellationToken token,Task turn)
     {
         using var buffer = new MemoryStream();
@@ -69,23 +81,16 @@ internal static class Speech
         if(buffer.Length<=44) return "";
         await turn;
         token.ThrowIfCancellationRequested();
-        var writer=new BinaryWriter(buffer);
-        int size=(int)buffer.Length-44;
-        buffer.Position=0;
-        writer.Write(Encoding.ASCII.GetBytes("RIFF")); writer.Write(size+36);
-        writer.Write(Encoding.ASCII.GetBytes("WAVEfmt ")); writer.Write(16); writer.Write((short)1);
-        writer.Write((short)1); writer.Write(16000); writer.Write(32000); writer.Write((short)2);
-        writer.Write((short)16); writer.Write(Encoding.ASCII.GetBytes("data")); writer.Write(size);
 #if NATIVE
         if(Providers.Supported(profile.url))
-            return await Providers.Transcribe(profile,buffer.ToArray(),token);
+            return await Providers.Transcribe(profile,Wav(buffer),token);
 #endif
         using var client=profile.Client(120);
         using var body=new MultipartFormDataContent();
         body.Add(new StringContent(profile.model),"model");
         body.Add(new StringContent("ru"),"language");
         body.Add(new StringContent("json"),"response_format");
-        var file=new ByteArrayContent(buffer.ToArray());
+        var file=new ByteArrayContent(Wav(buffer));
         file.Headers.ContentType=new MediaTypeHeaderValue("audio/wav");
         body.Add(file,"file","voice.wav");
         using var result=await client.PostAsync(profile.url+"/audio/transcriptions",body,token);

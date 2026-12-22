@@ -26,6 +26,7 @@ if($Speech -or $Media){
         & $ffmpeg -nostdin -loglevel error -y -i $audio -f lavfi -i color=size=160x90:rate=5:duration=10 -map 0:a -c:a libopus "$base.ogg" -map 0:a "$base.mp3" -map 1:v -map 0:a -shortest "$base.mp4"
         if($LASTEXITCODE){throw 'Media generation failed'}
         Check .\out\VoiceKey.exe @($sandbox,'media',$zip,"$base.ogg","$base.mp3","$base.mp4")
+        Check .\out\VoiceKey.exe @($sandbox,'file-models',$audio)
         return
     }
     Check .\out\VoiceKey.exe @($sandbox,'cpu',$audio,'synthetic','final','model.int8.onnx')

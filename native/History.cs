@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Markup;
 
 internal sealed partial class NativePanel
@@ -65,6 +66,10 @@ internal sealed partial class NativePanel
 
     public static void CheckHistory(string tempDirectory)
     {
+        var now=DateTime.UtcNow;
+        if(Expired(now.AddDays(-365),now,0) || Expired(now.AddDays(-29),now,30) ||
+           !Expired(now.AddDays(-30),now,30) || Expired(now.AddDays(-31),now,90))
+            throw new Exception("History retention boundary");
         string path=Path.Combine(tempDirectory,Guid.NewGuid().ToString("N")+".dat");
         var sample=new Transcript("Проверка\nVoiceKey",new DateTime(2026,1,2,3,4,5),"файл.ogg",Guid.NewGuid().ToString("N"));
         try
@@ -89,6 +94,7 @@ internal sealed partial class NativePanel
     Button clearHistory,moreHistory;
     ItemsControl historyList;
     const int HistoryBatch=20;
+    readonly System.Windows.Threading.DispatcherTimer retention=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromHours(1)};
     int historyLimit;
     List<Transcript> history;
     Task historyWork;
@@ -96,13 +102,53 @@ internal sealed partial class NativePanel
     public bool Exporting {get;private set;}
     static string Originals=>Path.Combine(Settings.Folder,"originals");
 
+    static bool Expired(DateTime time,DateTime now,int days)=>
+        (days==7 || days==30 || days==90) && time.ToUniversalTime()<=now.ToUniversalTime().AddDays(-days);
+
+    void CheckRetention()
+    {
+        if(!closing && !Exporting && read().historyDays>0)QueueHistory();
+    }
+
+    static void FitHistoryRow(ToggleButton toggle)
+    {
+        if(toggle.ActualWidth<=0 || !(toggle.DataContext is Transcript row))return;
+        var line=new TextBlock{Text=row.Preview,FontFamily=toggle.FontFamily,FontSize=toggle.FontSize,FontWeight=toggle.FontWeight};
+        line.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+        bool clipped=row.Text!=row.Preview || line.DesiredSize.Width>toggle.ActualWidth;
+        if(!clipped)toggle.IsChecked=false;
+        toggle.IsEnabled=clipped;
+    }
+
+    static void HistoryRowLoaded(object sender,RoutedEventArgs e)
+    {
+        var toggle=(ToggleButton)sender;
+        toggle.SizeChanged-=HistoryRowResized;
+        toggle.SizeChanged+=HistoryRowResized;
+        FitHistoryRow(toggle);
+    }
+    static void HistoryRowResized(object sender,SizeChangedEventArgs e)=>FitHistoryRow((ToggleButton)sender);
+
     void InitHistory()
     {
         Switch("KeepHistory").IsChecked=read().keepHistory;
+        Combo("HistoryDays").SelectedValue=read().historyDays.ToString();
+        if(Combo("HistoryDays").SelectedIndex<0)Combo("HistoryDays").SelectedIndex=0;
+        Get<Button>("DataFolder").Click+=(s,e)=>{
+            try
+            {
+                Directory.CreateDirectory(Settings.Folder);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Settings.Folder){UseShellExecute=true});
+            }
+            catch {Label("Feedback","Не удалось открыть папку данных.");}
+        };
         using(var stream=typeof(NativePanel).Assembly.GetManifestResourceStream("history"))
             historyView=(StackPanel)XamlReader.Load(stream);
         Get<StackPanel>("HistoryPage").Children.Add(historyView);
         historyList=(ItemsControl)historyView.FindName("Entries");
+        var style=new Style(typeof(ToggleButton));
+        style.Setters.Add(new EventSetter(FrameworkElement.LoadedEvent,new RoutedEventHandler(HistoryRowLoaded)));
+        historyList.Resources.Add(typeof(ToggleButton),style);
         historyMessage=(TextBlock)historyView.FindName("Message");
         moreHistory=(Button)historyView.FindName("More");
         clearHistory=(Button)historyView.FindName("ClearAll");
@@ -164,17 +210,18 @@ internal sealed partial class NativePanel
     {
         int limit=historyView!=null && Get<StackPanel>("HistoryPage").Visibility==Visibility.Visible ? historyLimit : 0;
         var dispatcher=historyView?.Dispatcher;
+        int days=Exporting?0:read().historyDays;
+        var now=DateTime.Now;
         bool saved=false;
         Action work=()=>{
             try
             {
                 string path=hotkey==null?null:Path.Combine(Settings.Folder,"history.dat");
                 if(history==null)history=path==null?new List<Transcript>():LoadHistory(path);
-                var deleted=clear?history.ToArray():remove!=null?new[]{remove}:Array.Empty<Transcript>();
-                if(clear)history.Clear();
+                var deleted=history.Where(r=>clear || r==remove || Expired(r.Time,now,days)).ToHashSet();
+                if(deleted.Count>0)history.RemoveAll(deleted.Contains);
                 if(add!=null)history.Add(add);
-                if(remove!=null)history.Remove(remove);
-                if(clear || add!=null || remove!=null)
+                if(clear || add!=null || deleted.Count>0)
                 {
                     if(path!=null)
                     {

@@ -49,12 +49,39 @@ internal static class Probe
                     if(!text.Contains("сервер") || !text.Contains("проект"))throw new Exception("Incomplete media transcript");
                     Console.WriteLine("OK: "+Path.GetExtension(args[i]));
                 }
+                if(args.Length>4)
+                {
+                    int uploads=0;
+                    var transcript=NativePanel.CloudMedia(args[4],wav=>{
+                        if(wav.Length<45 || BitConverter.ToInt32(wav,40)!=wav.Length-44 ||
+                           BitConverter.ToInt32(wav,24)!=16000)throw new IOException("Malformed audio");
+                        uploads++;
+                        return "Тест.";
+                    },CancellationToken.None,null);
+                    if(uploads!=1 || transcript!="Тест.")throw new Exception("Cloud audio preparation");
+                }
                 try
                 {
                     NativePanel.CheckMedia(args[3],new Profile{url=Providers.OpenRouter},CancellationToken.None).GetAwaiter().GetResult();
                     throw new Exception("Cloud file processing allowed");
                 }
                 catch(ArgumentException){}
+                return 0;
+            }
+            if(args[2]=="file-models")
+            {
+                var seen=new System.Collections.Generic.HashSet<string>();
+                foreach(var m in Packages.Models)
+                {
+                    if(!m.Available)continue;
+                    var test=new Profile{model=m.Id,acceleration="auto"};
+                    string transcript=NativePanel.CheckMedia(args[3],test,CancellationToken.None).GetAwaiter().GetResult();
+                    if(!System.Text.RegularExpressions.Regex.IsMatch(transcript,@"(?is)проверь.+сервер.+проект"))
+                        throw new Exception("Missing part of synthetic recording: "+m.Id);
+                    Console.WriteLine("OK: "+m.Id+" file transcription");
+                    seen.Add(m==Packages.Giga?"giga":m.Id.StartsWith("parakeet")?"parakeet":"whisper");
+                }
+                if(seen.Count!=3)throw new Exception("Missing engine coverage");
                 return 0;
             }
             if(args[2]=="validation")
@@ -64,6 +91,14 @@ internal static class Probe
                 OriginalStore.Check(Packages.Root);
                 Console.WriteLine("OK: Live, Final, encrypted history and original export");
                 if(Engine.AfterPhrase("Приём.","Прием, приём!")!="приём!" ||
+                   Engine.AfterPhrase("Отчёт готов","Отчёт готов, поэтому отправляю.")!=", поэтому отправляю." ||
+                   Engine.AfterPhrase("Код готов","Код готов. Проверим?")!=". Проверим?" ||
+                   Engine.JoinPhrase('в',"Поэтому отправляю",true)!=", поэтому отправляю" ||
+                   Engine.JoinPhrase('в',"И отправляю",true)!=" и отправляю" ||
+                   Engine.JoinPhrase('в',"Не забудьте",true)!=". Не забудьте" ||
+                   Engine.JoinPhrase('в',"Не забудьте",false)!=" Не забудьте" ||
+                   Engine.JoinPhrase('.',"поэтому попробуем",true)!=" Поэтому попробуем" ||
+                   Engine.JoinPhrase('в',"Иван",true)!=" Иван" ||
                    Engine.AfterPhrase("Открой проект","Сохрани проект сейчас")!=null ||
                    Engine.AfterPhrase("Привет","Привет.")!=null)throw new Exception("Phrase boundary");
                 foreach(string url in new[]{"http://example.org/v1","https://user@example.org/v1","https://example.org/v1?key=value"})
