@@ -20,6 +20,9 @@ if(!(Test-Path 'out/GigaEngine.exe') -or (Get-Item giga.cpp,limits.hpp | Sort-Ob
     & .\giga.cmd
     if($LASTEXITCODE){throw 'Giga engine build failed'}
 }
+if(!(Test-Path 'out/TinyEngine.exe') -or !(Test-Path 'out/LICENSE.tinyasr.txt') -or (Get-Item tiny.rs,tiny.cpp,tiny.cmd,tiny.ps1,limits.hpp | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime -gt (Get-Item out/TinyEngine.exe).LastWriteTime){
+    & .\tiny.ps1
+}
 if($Package){
     Copy-Item (Join-Path $ort 'LICENSE') out\LICENSE.onnxruntime.txt -Force
     $nsis=if($env:NSIS_ROOT){$env:NSIS_ROOT}else{"$PSScriptRoot\tools\nsis-3.11"}

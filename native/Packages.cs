@@ -13,10 +13,10 @@ using System.Threading.Tasks;
 
 [assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
-internal sealed class Packages
+internal sealed partial class Packages
 {
     const string Git="https://github.com/ggml-org/whisper.cpp/releases/download/b5907/";
-    const string Hub="https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/";
+    const string WhisperHub="https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/";
     const string ParakeetHub="https://huggingface.co/ggml-org/parakeet-GGUF/resolve/35156454d1a39de06863303dd209fd2bed6ee079/";
     const string GigaHub="https://huggingface.co/ai-babai/gigaam-v4-onnx/resolve/868283a297ad4a85b73ad06a080950d0e0aec07e/ctc-e2e/";
     public static readonly Packages Cpu=new Packages("cpu","CPU",9168428,"ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b","whisper-bin-x64.zip");
@@ -26,7 +26,8 @@ internal sealed class Packages
     public static readonly Packages Giga=new Packages("model.int8.onnx","GigaAM v4 CTC",242080937,"0f61ec8ca69517cb68e24531c5000053b80ab84cf7071cc294571edfae493462");
     public static readonly Packages Frontend=new Packages("preprocessor.onnx","GigaAM Frontend",456066,"16766f24ee0b35f680854a1798e65dfc011fe818094b3e29c9fc3a86871d3a7b");
     public static readonly Packages Tokens=new Packages("tokens.txt","GigaAM Tokens",843,"c6a37fab667d53c37e66835c90083808daa116c3993c5e93ce518b5a3896de6e");
-    public static readonly Packages[] Models={
+    public static readonly Packages Vad=new Packages("silero_vad.onnx.gz","Silero VAD",1936861,"4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13");
+    static readonly Packages[] BuiltIn={
         new Packages("large-v3-turbo","Whisper Large v3 Turbo",1624555275,"1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69"),
         Giga,
         new Packages("small","Whisper Small",487601967,"1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"),
@@ -58,20 +59,23 @@ internal sealed class Packages
     public readonly long Size;
     readonly string hash;
     readonly bool runtime;
-    public string Location=>Path.Combine(Root,runtime||Id.EndsWith(".onnx")||Id=="tokens.txt"?Id:"ggml-"+Id+".bin");
+    public bool Tiny=>Id.StartsWith("tinyasr-");
+    public bool CpuOnly=>this==Giga || Tiny;
+    public string Location=>Path.Combine(Root,Tiny?Id+".tzf.gz":runtime||this==Vad||Id.EndsWith(".onnx")||Id=="tokens.txt"?Id:"ggml-"+Id+".bin");
     string Marker=>this==Media?"ffmpeg.exe":Id=="ort"?"onnxruntime.dll":"whisper.dll";
     public bool Installed=>runtime?File.Exists(Path.Combine(Location,Marker)):
         File.Exists(Location)&&new FileInfo(Location).Length==Size;
-    public bool Available=>Installed && (this==Giga ? Ort.Installed && Frontend.Installed && Tokens.Installed : Cpu.Installed);
+    public bool Available=>Installed && (Tiny?Vad.Installed:this==Giga ? Ort.Installed && Frontend.Installed && Tokens.Installed : Cpu.Installed);
     public string SizeText=>Size>=1000000000 ? (Size/1000000000.0).ToString("0.##")+" ГБ" : (Size/1000000.0).ToString("0")+" МБ";
-    public string Precision=>this==Giga?"INT8":Id.Contains("-q5")?"Q5":Id.Contains("-q8")?"Q8":"FP16";
+    public string Precision=>Tiny?"INT4":this==Giga?"INT8":Source!=null?"GGML":Id.Contains("-q5")?"Q5":Id.Contains("-q8")?"Q8":"FP16";
     public int GpuBudget=>(int)((Size+1048575)/1048576)+2048;
     public override string ToString()=>Precision+"  ·  "+SizeText;
     Packages(string id,string title,long size,string sha,string asset=null)
     {
         Id=id;Title=title;Size=size;hash=sha;runtime=asset!=null;
-        Url=runtime?(asset.StartsWith("https://")?asset:Git+asset):
-            (id.EndsWith(".onnx")||id=="tokens.txt")?GigaHub+id:(id.StartsWith("parakeet-")?ParakeetHub:Hub)+"ggml-"+id+".bin";
+        Url=id=="silero_vad.onnx.gz"?"https://huggingface.co/TelegramMessenger/TinyASR/resolve/7a22af6ecb5b28aab96afb92be6b528b079a4d7d/models/"+id:
+            runtime?(asset.StartsWith("https://")?asset:Git+asset):
+            (id.EndsWith(".onnx")||id=="tokens.txt")?GigaHub+id:(id.StartsWith("parakeet-")?ParakeetHub:WhisperHub)+"ggml-"+id+".bin";
     }
     [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Auto)]
     struct MemoryStatus
@@ -145,6 +149,8 @@ internal sealed class Packages
     // Approximate upper end of each model family's recommended memory range, in GB.
     public (int ram,int vram,string description) Requirements()
     {
+        if(Tiny)return (1,0,"Русская речь · CPU · Telegram TinyASR");
+        if(Source!=null)return (0,0,"Модель из "+Source.Repo+" · "+Source.Path);
         switch(Id.Split(new[]{"-q"},StringSplitOptions.None)[0])
         {
             case "tiny": return (1,1,"Для слабых ПК, точность ниже.");
@@ -163,8 +169,8 @@ internal sealed class Packages
     }
     public static Packages Model(Profile p)=>Models.Single(m=>m.Id==p.model);
     public static bool Ready(Profile p)=>p.url!=Profile.Local || (Model(p).Available &&
-        (Model(p)==Giga || p.acceleration!="cuda" || Cuda.Installed));
-    public static bool UseGpu(Profile p)=>p.url==Profile.Local && Model(p)!=Giga &&
+        (Model(p).CpuOnly || p.acceleration!="cuda" || Cuda.Installed));
+    public static bool UseGpu(Profile p)=>p.url==Profile.Local && !Model(p).CpuOnly &&
         (p.acceleration=="cuda" || (p.acceleration=="auto" && Nvidia && Cuda.Installed));
 
     public async Task Install(IProgress<string> progress,CancellationToken cancel)
@@ -224,7 +230,12 @@ internal sealed class Packages
 
     public void VerifyAndInstall(string file,CancellationToken cancel)
     {
-        using var sha=SHA256.Create();
+        using HashAlgorithm sha=Source?.Git==true?(HashAlgorithm)SHA1.Create():SHA256.Create();
+        if(Source?.Git==true)
+        {
+            var header=System.Text.Encoding.ASCII.GetBytes("blob "+Size+"\0");
+            sha.TransformBlock(header,0,header.Length,header,0);
+        }
         string actual;
         using(var stream=File.OpenRead(file))
         {
@@ -246,6 +257,7 @@ internal sealed class Packages
         cancel.ThrowIfCancellationRequested();
         if(!runtime)
         {
+            if(Source!=null)CheckFormat(file);
             if(File.Exists(Location))File.Replace(file,Location,null);
             else File.Move(file,Location);
             return;

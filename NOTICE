@@ -3,6 +3,10 @@ VoiceKey is distributed under PolyForm Noncommercial License 1.0.0.
 Commercial use of original VoiceKey code requires separate authorization.
 
 Third-party materials are not relicensed:
+* TinyEngine includes tinyasr, GPL-3.0-or-later, see LICENSE.tinyasr.txt.
+  https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b
+  Optional TinyASR weights: https://huggingface.co/TelegramMessenger/TinyASR
+  Silero VAD: https://github.com/snakers4/silero-vad (MIT).
 * whisper.cpp and ggml headers in native/: ggml authors, MIT, see native/LICENSE.
 * Ustno technology vocabulary, Kirill Tsukanov, MIT, see engine/LICENSE.ustno.
 * Russian Wiktionary category catalog and optional lists of terms:

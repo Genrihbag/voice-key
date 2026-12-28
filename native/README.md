@@ -1,6 +1,6 @@
 # VoiceKey Native — сборка и установка
 
-Версия установщика: **0.1.7**. Для Windows x64; нужны .NET Framework 4.8 и Microsoft Visual C++ Redistributable x64. Установщик работает без повышения прав. Движок, модели и ускорители скачиваются по запросу.
+Версия установщика: **0.1.8**. Для Windows x64; нужны .NET Framework 4.8 и Microsoft Visual C++ Redistributable x64. Установщик работает без повышения прав. Модели и ускорители скачиваются по запросу.
 
 Для [GigaAM v4 CTC INT8](https://huggingface.co/ai-babai/gigaam-v4-onnx/tree/v0.3.1/ctc-e2e) программа загружает модель и ONNX Runtime по нажатию «Скачать». Этот вариант использует CPU. Ускорение NVIDIA для Whisper и Parakeet загружается отдельной кнопкой. Движок стартует при диктовке. Срок выгрузки при простое настраивается, по умолчанию — 30 секунд.
 
@@ -20,7 +20,7 @@
 
 Из каталога `native` в PowerShell:
 
-1. Установите Visual Studio Build Tools с компонентом **Desktop development with C++** (MSVC x64) и .NET Framework 4.8 Developer Pack.
+1. Установите Visual Studio Build Tools с компонентом **Desktop development with C++** (MSVC x64), .NET Framework 4.8 Developer Pack, Git и Rust stable x64 MSVC (`rustc` в PATH). `tiny.ps1` загружает исходники TinyASR зафиксированной ревизии без моделей и сверяет их с деревом Git.
 2. Получите NSIS 3.11 с [официальной страницы загрузок](https://nsis.sourceforge.io/Download) и распакуйте в `native/tools/nsis-3.11` (либо используйте уже имеющуюся там копию).
 3. Скачайте [Microsoft ONNX Runtime 1.23.2 Windows x64 SDK ZIP](https://github.com/microsoft/onnxruntime/releases/download/v1.23.2/onnxruntime-win-x64-1.23.2.zip), проверьте SHA-256 `0b38df9af21834e41e73d602d90db5cb06dbd1ca618948b8f1d66d607ac9f3cd`, распакуйте в `native/sandbox/ort/onnxruntime-win-x64-1.23.2` либо задайте `ORT_ROOT` на распакованный каталог.
 4. Соберите приложение и установщик:
@@ -29,7 +29,7 @@
    .\build.ps1 -Package
    ```
 
-Готовый установщик появится в `out/VoiceKey-Setup.exe`. Он содержит клиент и два адаптера, без DLL движков и весов моделей.
+Готовый установщик появится в `out/VoiceKey-Setup.exe`. Он содержит клиент, адаптеры Whisper и GigaAM и отдельный процесс TinyEngine, без DLL движков и весов моделей. Для импортируемых файлов проверяется SHA-256 из Hugging Face LFS либо Git blob ID из GitHub. Новые веса скачиваются отдельно от обновлений исполняемого кода.
 
 ## CI и релизы
 

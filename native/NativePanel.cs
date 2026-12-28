@@ -42,6 +42,7 @@ internal sealed partial class NativePanel : IDisposable
         retention.Tick+=(s,e)=>CheckRetention();
         retention.Start();
         CheckRetention();
+        CheckWeights();
     }
     void EndCapture()
     {

@@ -13,8 +13,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Reflection;
 
-[assembly:AssemblyVersion("0.1.7.0")]
-[assembly:AssemblyFileVersion("0.1.7.0")]
+[assembly:AssemblyVersion("0.1.8.0")]
+[assembly:AssemblyFileVersion("0.1.8.0")]
 internal sealed partial class NativePanel
 {
     public Func<bool> CanUpdate;

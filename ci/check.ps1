@@ -56,7 +56,7 @@ if($setup.VersionInfo.FileVersion -ne $version){throw 'Installer version mismatc
 $dest=Join-Path $PWD ('out\extract-'+[guid]::NewGuid().ToString('N'))
 $install=Start-Process $setup.FullName -ArgumentList "/S /EXTRACT /D=$dest" -Wait -PassThru
 if($install.ExitCode){throw 'Extraction failed'}
-foreach($name in 'VoiceKey.exe','VoiceEngine.exe','GigaEngine.exe'){
+foreach($name in 'VoiceKey.exe','VoiceEngine.exe','GigaEngine.exe','TinyEngine.exe','LICENSE.tinyasr.txt'){
     if((Get-FileHash "$dest\$name").Hash -ne (Get-FileHash "out\$name").Hash){throw "Payload mismatch: $name"}
 }
 if(Get-ChildItem $dest -Recurse -Include *.dll,*.bin,*.onnx,Uninstall.exe){throw 'Unexpected payload'}

@@ -88,16 +88,16 @@ internal static partial class Engine
     }
     static void Launch(Profile p,Packages backend)
     {
-        bool giga=backend==Packages.Ort;
-        string file=giga?"GigaEngine.exe":"VoiceEngine.exe";
-        string exe=Path.Combine(backend.Location,file);
+        bool tiny=Packages.Model(p).Tiny;
+        string file=tiny?"TinyEngine.exe":backend==Packages.Ort?"GigaEngine.exe":"VoiceEngine.exe";
         var source=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,file);
-        if(!File.Exists(exe) || File.GetLastWriteTimeUtc(exe)!=File.GetLastWriteTimeUtc(source) ||
-           new FileInfo(exe).Length!=new FileInfo(source).Length)
+        string exe=tiny?source:Path.Combine(backend.Location,file);
+        if(!tiny && (!File.Exists(exe) || File.GetLastWriteTimeUtc(exe)!=File.GetLastWriteTimeUtc(source) ||
+           new FileInfo(exe).Length!=new FileInfo(source).Length))
             File.Copy(source,exe,true);
         string deviceName=backend==Packages.Cuda?"cuda":"cpu";
         var info=new ProcessStartInfo(exe,"../"+Path.GetFileName(Packages.Model(p).Location)+" "+deviceName){
-            WorkingDirectory=backend.Location,UseShellExecute=false,CreateNoWindow=true,
+            WorkingDirectory=tiny?AppDomain.CurrentDomain.BaseDirectory:backend.Location,UseShellExecute=false,CreateNoWindow=true,
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true
         };
         info.EnvironmentVariables["VOICEKEY_BUDGET"]=p.budget.ToString();
@@ -107,6 +107,11 @@ internal static partial class Engine
         reader=new BinaryReader(process.StandardOutput.BaseStream);
         try
         {
+            if(tiny)
+            {
+                SendWeights(Packages.Model(p),128<<20);
+                SendWeights(Packages.Vad,8<<20);
+            }
             if(Read()!=deviceName)throw new IOException("Движок не подтвердил запуск.");
         }
         catch(EndOfStreamException)
@@ -118,6 +123,22 @@ internal static partial class Engine
                 $"Движок {deviceName} прервал запуск (код {code}).");
         }
         gpu=backend==Packages.Cuda;
+    }
+    static void SendWeights(Packages model,int limit)
+    {
+        using var input=File.OpenRead(model.Location);
+        using var gzip=new System.IO.Compression.GZipStream(input,System.IO.Compression.CompressionMode.Decompress);
+        using var data=new MemoryStream();
+        var buffer=new byte[65536];
+        int n;
+        while((n=gzip.Read(buffer,0,buffer.Length))>0)
+        {
+            if(data.Length+n>limit)throw new InvalidDataException("Слишком большой файл TinyASR.");
+            data.Write(buffer,0,n);
+        }
+        writer.Write((int)data.Length);
+        writer.Write(data.GetBuffer(),0,(int)data.Length);
+        writer.Flush();
     }
     static long Start(Profile p,bool benchmark=false)
     {
@@ -164,6 +185,7 @@ internal static partial class Engine
             writer.Write(prompt.Length);writer.Write(prompt);writer.Flush();
             return Clean(Read().Trim());
         }
+        if(active.StartsWith("tinyasr-"))return Pass(false);
         if(file && !gpu && active!=Packages.Giga.Id && !active.StartsWith("parakeet"))return Pass(true);
         var first=Pass(false);
         if(gpu || active==Packages.Giga.Id || active.StartsWith("parakeet") || !HasLoop(first))return first;
@@ -286,7 +308,7 @@ internal static partial class Engine
     static void Consume(Profile p,BlockingCollection<byte[]> queue,Action<string,bool,string> publish,CancellationToken cancel)
     {
         lexicon=new Lexicon(p.dictionary,p.topics);
-        bool live=p.protocol=="ws",fast=gpu || Packages.Model(p)==Packages.Giga || p.model.StartsWith("parakeet");
+        bool live=p.protocol=="ws",fast=gpu || Packages.Model(p).CpuOnly || p.model.StartsWith("parakeet");
         int maxBytes=32000*(p.fileInput?28:12);
         var pcm=new byte[maxBytes+640];
         int length=0,quiet=0,voiced=0,next=32000;

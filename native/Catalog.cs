@@ -99,7 +99,7 @@ internal sealed partial class NativePanel
         using var r=typeof(NativePanel).Assembly.GetManifestResourceStream("tiles");
         var resources=(ResourceDictionary)XamlReader.Load(r);
         window.Resources.MergedDictionaries.Add(resources);
-        foreach(string name in new[]{"ModelList","TopicList"})
+        foreach(string name in new[]{"ModelList","TopicList","HubList"})
         {
             var list=Get<ItemsControl>(name);
             list.ItemTemplate=(DataTemplate)resources["PackageTile"];
@@ -107,7 +107,14 @@ internal sealed partial class NativePanel
         }
         Input("Search").TextChanged+=(s,e)=>FilterTopics();
         Input("Search").IsKeyboardFocusWithinChanged+=(s,e)=>Placeholder();
-        Input("ModelSearch").TextChanged+=(s,e)=>Models();
+        Input("ModelSearch").TextChanged+=(s,e)=>{ResetHub();Models();};
+        Input("ModelSearch").KeyDown+=(s,e)=>{
+            if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;FindHub();}
+        };
+        Get<Button>("HubSearch").Click+=(s,e)=>FindHub();
+        Combo("HubRepos").SelectionChanged+=(s,e)=>{
+            if(Combo("HubRepos").SelectedItem is string repo)FindHub(repo);
+        };
         Input("ModelSearch").IsKeyboardFocusWithinChanged+=(s,e)=>Placeholder("Model");
         Combo("ModelFilter").SelectionChanged+=(s,e)=>Models();
         Combo("ModelSort").SelectionChanged+=(s,e)=>Models();
@@ -159,7 +166,7 @@ internal sealed partial class NativePanel
         int filter=Combo("ModelFilter").SelectedIndex,sort=Combo("ModelSort").SelectedIndex;
         bool installed=filter==1;
         string family=filter>=4?((ComboBoxItem)Combo("ModelFilter").SelectedItem).Content.ToString():"";
-        var groups=Packages.Models.Where(m=>filter!=3 && m.Title.StartsWith(family,StringComparison.Ordinal) && (!installed || m.Available) &&
+        var groups=Packages.Models.Where(m=>!results.Contains(m) && filter!=3 && m.Title.StartsWith(family,StringComparison.Ordinal) && (!installed || m.Available) &&
             (m.Title+" "+m.Id+" "+m.Precision).IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0)
             .GroupBy(m=>m.Title).ToArray();
         var cfg=read();
@@ -176,7 +183,8 @@ internal sealed partial class NativePanel
         Get<StackPanel>("RouterSection").Visibility=showRouter?Visibility.Visible:Visibility.Collapsed;
         Get<Button>("RouterConnect").Content=connected?"Обновить список":"Подключить";
         Get<TextBlock>("LocalHeading").Visibility=groups.Length>0 && showRouter?Visibility.Visible:Visibility.Collapsed;
-        Get<TextBlock>("NoModels").Visibility=groups.Length==0 && !showRouter?Visibility.Visible:Visibility.Collapsed;
+        ShowHub();
+        Get<TextBlock>("NoModels").Visibility=groups.Length==0 && !showRouter && hubStatus==""?Visibility.Visible:Visibility.Collapsed;
         Label("NoModels",installed && query==""?"Нет установленных моделей":"Ничего не найдено");
         var rows=groups.Select(group=>{
             var variants=group.ToArray();
@@ -262,9 +270,9 @@ internal sealed partial class NativePanel
         var p=read().Active();
         t.Installed=m.Available;
         t.Active=t.Installed && p.url==Profile.Local && p.model==m.Id;
-        t.Summary=m.SizeText+" · "+m.Precision+(m==Packages.Giga?
+        t.Summary=m.SizeText+" · "+m.Precision+(m.Tiny?(Packages.Vad.Installed?"":" + 2 МБ VAD"):m==Packages.Giga?
             (!Packages.Ort.Installed?" + 78 МБ ONNX":""):!Packages.Cpu.Installed?" + 9 МБ движок":"");
-        t.Device=t.Active && device!=""?"Сейчас: "+device:m==Packages.Giga?"CPU":"CPU · GPU";
+        t.Device=t.Active && device!=""?"Сейчас: "+device:m.CpuOnly?"CPU":"CPU · GPU";
         (t.Ram,t.Vram,t.Details)=m.Requirements();
     }
 
@@ -371,9 +379,10 @@ internal sealed partial class NativePanel
             else if(m!=null)
             {
                 await runtimeLock.WaitAsync(source.Token);
-                try {await Task.Run(()=>Packages.Cpu.Install(progress,source.Token));}
+                try {await Task.Run(()=>(m.Tiny?Packages.Vad:Packages.Cpu).Install(progress,source.Token));}
                 finally {runtimeLock.Release();}
                 await Task.Run(()=>m.Install(progress,source.Token));
+                m.Remember();
             }
             else if(!tile.Installed)await Lexicon.Download(tile.Topic,source.Token,progress);
             source.Token.ThrowIfCancellationRequested();

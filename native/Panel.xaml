@@ -174,11 +174,15 @@
           </StackPanel>
           <StackPanel Name="Models" Visibility="Collapsed">
             <DockPanel>
+              <Button Name="HubSearch" DockPanel.Dock="Right" Content="Найти на HF" Margin="8,0,0,10" ToolTip="Поиск на Hugging Face или загрузка по ссылке на GitHub"/>
               <Grid>
                 <TextBox Name="ModelSearch" AutomationProperties.Name="Поиск моделей"/>
-                <TextBlock Name="ModelPlaceholder" IsHitTestVisible="False" Margin="12,4,0,10" Foreground="#61758A" Text="Поиск моделей"/>
+                <TextBlock Name="ModelPlaceholder" IsHitTestVisible="False" Margin="12,4,0,10" Foreground="#61758A" Text="Название или ссылка HF / GitHub"/>
               </Grid>
             </DockPanel>
+            <ComboBox Name="HubRepos" Visibility="Collapsed" AutomationProperties.Name="Репозитории Hugging Face"/>
+            <TextBlock Name="HubStatus" Style="{StaticResource Hint}" TextWrapping="Wrap" Visibility="Collapsed"/>
+            <ItemsControl Name="HubList" Style="{StaticResource TileList}"/>
             <UniformGrid Columns="2">
               <ComboBox Name="ModelFilter" Margin="0,0,5,12" SelectedIndex="0" AutomationProperties.Name="Группа моделей">
                 <ComboBoxItem>Все модели</ComboBoxItem>
@@ -188,6 +192,7 @@
                 <ComboBoxItem>Whisper</ComboBoxItem>
                 <ComboBoxItem>GigaAM</ComboBoxItem>
                 <ComboBoxItem>Parakeet</ComboBoxItem>
+                <ComboBoxItem>TinyASR</ComboBoxItem>
               </ComboBox>
               <ComboBox Name="ModelSort" Margin="5,0,0,12" SelectedIndex="0" AutomationProperties.Name="Сортировка моделей">
                 <ComboBoxItem>Рекомендуемые</ComboBoxItem>

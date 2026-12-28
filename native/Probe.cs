@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Text;
@@ -39,6 +40,22 @@ internal static class Probe
             Packages.Root=Path.GetFullPath(args[1]);
             Directory.CreateDirectory(Packages.Root);
             if(args.Length==2 || args[2]=="ui"){NativePanel.Check();return 0;}
+            if(args[2]=="hub")
+            {
+                var repo=Hub.Parse(args[3]);
+                if(repo==null)
+                {
+                    var ids=Hub.Search(args[3],CancellationToken.None).GetAwaiter().GetResult();
+                    repo=Hub.Parse(ids.First(x=>x=="TelegramMessenger/TinyASR"));
+                }
+                var files=repo.Files(CancellationToken.None).GetAwaiter().GetResult();
+                var tiny=Packages.Resolve(files.First(x=>x.Tiny));
+                foreach(var asset in new[]{Packages.Vad,tiny})
+                    asset.Install(new Progress<string>(),CancellationToken.None).GetAwaiter().GetResult();
+                tiny.Remember();
+                Console.WriteLine(tiny.Id);
+                return 0;
+            }
             if(args[2]=="media")
             {
                 if(!Packages.Media.Installed)Packages.Media.VerifyAndInstall(args[3],CancellationToken.None);
@@ -86,6 +103,22 @@ internal static class Probe
             }
             if(args[2]=="validation")
             {
+                if(Hub.Parse("https://huggingface.co/TelegramMessenger/TinyASR?utm_source=test").Repo!="TelegramMessenger/TinyASR" ||
+                   !Hub.Parse("https://github.com/dkaraush/tinyasr").Git || Hub.Parse("tinyasr")!=null)
+                    throw new Exception("Hub search");
+                var item=new Hub{Repo="test/repo",Path="models/en-ru-uk.tzf.gz",Hash=new string('a',64),Revision=new string('b',40),Size=33000000};
+                if(!item.Valid())throw new Exception("TinyASR package");
+                var previous=new Hub{Repo=item.Repo,Path=item.Path,Hash=item.Hash,Revision=new string('c',40)};
+                if(item.Replaces(previous))throw new Exception("Unchanged weights reported as update");
+                previous.Hash=new string('d',64);
+                if(!item.Replaces(previous))throw new Exception("Missed weights update");
+                previous.Path="other/ggml-base.bin";
+                if(item.Replaces(previous))throw new Exception("Unrelated weights reported as update");
+                foreach(var badPath in new[]{"../ggml-base.bin","ggml-evil.exe","weights.safetensors","en-ru-uk.tzf.gz?x"})
+                {
+                    item.Path=badPath;
+                    if(item.Valid())throw new Exception("Unsafe Hub path");
+                }
                 if(!Destination.PlainText(new[]{"UnicodeText","ExcludeClipboardContentFromMonitorProcessing"}) ||
                     Destination.PlainText(new[]{"UnicodeText","FileDrop"}))throw new Exception("Clipboard format handling");
                 Proofreader.Check();
@@ -232,7 +265,7 @@ internal static class Probe
             {
                 if(!Packages.Ort.Installed)Packages.Ort.VerifyAndInstall(Path.Combine(Packages.Root,"ort.zip"),CancellationToken.None);
             }
-            else foreach(var pkg in new[]{Packages.Cpu,Packages.Cuda})
+            else if(!model.Tiny)foreach(var pkg in new[]{Packages.Cpu,Packages.Cuda})
                 if(!pkg.Installed || (model.Id.StartsWith("parakeet") && !File.Exists(Path.Combine(pkg.Location,"parakeet.dll"))))
                     pkg.VerifyAndInstall(pkg.Id+".zip",CancellationToken.None);
             if(!Packages.Ready(profile))throw new IOException("Model unavailable");
