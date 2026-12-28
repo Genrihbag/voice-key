@@ -248,11 +248,14 @@ internal sealed partial class NativePanel
             }
             else if(b.Name=="ForVoice")
             {
-                if(MessageBox.Show(window,"Отправлять диктовку в OpenRouter после остановки записи? Возможна оплата.",
+                var mode=next.profiles["Локально"];
+                string timing=mode.protocol=="ws"?"по фразам во время записи":"после остановки записи";
+                if(MessageBox.Show(window,"Отправлять диктовку в OpenRouter "+timing+"? Возможна оплата каждого запроса.",
                     id,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
                 next.current="OpenRouter";
                 next.Active().model=id;
-                next.Active().protocol="http";
+                next.Active().protocol=mode.protocol;
+                next.Active().liveIntervalMs=mode.LiveInterval;
                 apply(next);
                 Switch("Remote").IsChecked=true;
                 Combo("Provider").SelectedIndex=0;

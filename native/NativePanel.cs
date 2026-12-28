@@ -119,9 +119,9 @@ internal sealed partial class NativePanel : IDisposable
         Combo("Mic").SelectedValue=cfg.device.ToString();
         if(Combo("Mic").SelectedIndex<0)Combo("Mic").SelectedValue="-1";
         Combo("Output").SelectedIndex=Array.IndexOf(outputs,cfg.output);
-        Combo("Mode").SelectedIndex=local.protocol=="ws"?0:1;
+        Combo("Mode").SelectedIndex=cfg.Active().protocol=="ws"?0:1;
         Combo("Backend").SelectedIndex=Math.Max(0,Array.IndexOf(backends,local.acceleration));
-        foreach(var name in new[]{"Backend","Limits","IdleTime","Mic","Mode","GestureMode","Output","HistoryDays","Provider","CloudModel"})
+        foreach(var name in new[]{"Backend","Limits","IdleTime","LiveInterval","Mic","Mode","GestureMode","Output","HistoryDays","Provider","CloudModel"})
         {
             Combo(name).PreviewMouseWheel+=(s,e)=>{
                 var box=(ComboBox)s;
@@ -134,6 +134,8 @@ internal sealed partial class NativePanel : IDisposable
         Combo("Limits").SelectedIndex=local.budget>=0 && local.budget<=2?local.budget:1;
         Combo("IdleTime").SelectedValue=local.idleSeconds.ToString();
         if(Combo("IdleTime").SelectedIndex<0)Combo("IdleTime").SelectedIndex=0;
+        Combo("LiveInterval").SelectedValue=local.liveIntervalMs.ToString();
+        if(Combo("LiveInterval").SelectedIndex<0)Combo("LiveInterval").SelectedValue="200";
         Combo("GestureMode").SelectedIndex=cfg.hold?0:1;
         Switch("Sound").IsChecked=cfg.sounds;
         Switch("CursorStatus").IsChecked=cfg.cursorStatus;
@@ -218,10 +220,12 @@ internal sealed partial class NativePanel : IDisposable
     int catalogRequest;
     void ModeHint()
     {
-        bool live=!Cloud && Combo("Mode").SelectedIndex==0;
+        bool live=Combo("Mode").SelectedIndex==0;
+        Get<StackPanel>("LiveTiming").Visibility=live?Visibility.Visible:Visibility.Collapsed;
         Switch("LiveProofreading").Visibility=live?Visibility.Visible:Visibility.Collapsed;
         Switch("Proofreading").Visibility=live?Visibility.Collapsed:Visibility.Visible;
-        Label("ModeHint",live?"Текст появляется по ходу речи. Исправления применяются до вставки каждого фрагмента.":
+        Label("ModeHint",live && Cloud?"Аудио отправляется по фразам. Интервал задаёт паузу для отправки. Возможна оплата каждого запроса.":
+            live?"Текст появляется по ходу речи. Исправления применяются до вставки каждого фрагмента.":
             "Весь текст вставляется за один раз. Для проверки доступна вся фраза.");
     }
     void QuickMode(bool live)
@@ -229,7 +233,6 @@ internal sealed partial class NativePanel : IDisposable
         try
         {
             var next=Snapshot();
-            if(Providers.Supported(next.Active().url))return;
             next.Active().protocol=next.profiles["Локально"].protocol=live?"ws":"http";
             apply(next);
             Combo("Mode").SelectedIndex=live?0:1;
@@ -244,8 +247,6 @@ internal sealed partial class NativePanel : IDisposable
         Get<Button>("ConnectOnly").Visibility=Cloud && ProviderId=="OpenRouter"?Visibility.Visible:Visibility.Collapsed;
         Get<StackPanel>("CustomUrl").Visibility=Get<StackPanel>("ManualModel").Visibility=ProviderId=="API"?Visibility.Visible:Visibility.Collapsed;
         Get<DockPanel>("CloudModels").Visibility=Get<TextBlock>("CloudNote").Visibility=Cloud?Visibility.Visible:Visibility.Collapsed;
-        Combo("Mode").Visibility=Cloud?Visibility.Collapsed:Visibility.Visible;
-        Label("ModeLabel",Cloud?"Final · после диктовки":"Вставка");
         ModeHint();
     }
     void SelectProvider()
@@ -260,7 +261,7 @@ internal sealed partial class NativePanel : IDisposable
         Combo("CloudModel").ItemsSource=ProviderId=="OpenRouter" && cfg.RouterConnected?RouterIds(cfg):p==null?Array.Empty<string>():new[]{p.model};
         Combo("CloudModel").SelectedItem=p?.model;
         RemoteFields();KeyState();
-        Label("CloudNote","Текст после остановки записи.");
+        Label("CloudNote","В Live каждая фраза отправляется отдельным запросом.");
         if(Cloud && window.IsVisible && hotkey!=null && p==null)RefreshCloud();
     }
     async void RefreshCloud()
@@ -279,7 +280,7 @@ internal sealed partial class NativePanel : IDisposable
             string selected=list.SelectedItem as string;
             list.ItemsSource=models;
             list.SelectedItem=models.Contains(selected)?selected:models.FirstOrDefault(x=>x.EndsWith("/whisper-large-v3-turbo"))??models[0];
-            Label("CloudNote","Текст после остановки записи.");
+            Label("CloudNote","В Live каждая фраза отправляется отдельным запросом.");
         }
         catch(Exception e)
         {
@@ -336,7 +337,6 @@ internal sealed partial class NativePanel : IDisposable
         string backend=string.IsNullOrEmpty(device)?(Packages.UseGpu(p)?"GPU":"CPU"):device.StartsWith("GPU")?"GPU":"CPU";
         Label("Engine",active!=null?active.Title+"\n"+backend:p.url!=Profile.Local?read().current+" · "+p.model:
             ready?Packages.Model(p).Title+"\n"+backend:"");
-        Get<Border>("QuickModes").Visibility=Providers.Supported(p.url)?Visibility.Collapsed:Visibility.Visible;
         Get<RadioButton>(p.protocol=="ws"?"QuickLive":"QuickFinal").IsChecked=true;
         if(Get<StackPanel>("Home").Visibility==Visibility.Visible)RefreshDashboard();
     }
@@ -376,6 +376,7 @@ internal sealed partial class NativePanel : IDisposable
             if(pendingGpu)local.acceleration=cfg.profiles["Локально"].acceleration=="cpu"?"cpu":"auto";
             local.budget=Combo("Limits").SelectedIndex;
             local.idleSeconds=int.Parse((string)Combo("IdleTime").SelectedValue);
+            local.liveIntervalMs=int.Parse((string)Combo("LiveInterval").SelectedValue);
             local.protocol=Combo("Mode").SelectedIndex==0?"ws":"http";
             local.model=cfg.profiles["Локально"].model;
             local.dictionary=Input("Dictionary").Text;
@@ -386,7 +387,8 @@ internal sealed partial class NativePanel : IDisposable
             bool exists=cfg.profiles.TryGetValue(ProviderId,out var old);
             if(Switch("Remote").IsChecked==true)
             {
-                var p=new Profile {url=ProviderUrl,model=Cloud?(Combo("CloudModel").SelectedItem as string??""):Input("RemoteModel").Text.Trim(),protocol=Cloud?"http":local.protocol};
+                var p=new Profile {url=ProviderUrl,model=Cloud?(Combo("CloudModel").SelectedItem as string??""):Input("RemoteModel").Text.Trim(),
+                    protocol=local.protocol,liveIntervalMs=local.LiveInterval};
                 if(p.url==Profile.Local || p.model=="")throw new ArgumentException("Укажите адрес API и модель.");
                 p.Validate();
                 string key=Get<PasswordBox>("Password").Password.Trim();
@@ -499,9 +501,11 @@ internal sealed partial class NativePanel : IDisposable
         panel.ReadSystemLoad();
         if(panel.Dash<ProgressBar>("RamBar").Value<=0)throw new Exception("Memory meter");
         panel.QuickMode(false);
-        if(cfg.Active().protocol!="http" || panel.Combo("Mode").SelectedIndex!=1)throw new Exception("Quick Final");
+        if(cfg.Active().protocol!="http" || panel.Combo("Mode").SelectedIndex!=1 ||
+           panel.Get<StackPanel>("LiveTiming").Visibility!=Visibility.Collapsed)throw new Exception("Quick Final");
         panel.QuickMode(true);
-        if(cfg.Active().protocol!="ws" || panel.Combo("Mode").SelectedIndex!=0)throw new Exception("Quick Live");
+        if(cfg.Active().protocol!="ws" || panel.Combo("Mode").SelectedIndex!=0 ||
+           panel.Get<StackPanel>("LiveTiming").Visibility!=Visibility.Visible)throw new Exception("Quick Live");
         panel.Remember("Проверка истории. Вторая фраза.",DateTime.Now,"Диктовка",cfg.Active());
         using var ico=new System.Drawing.Icon(typeof(NativePanel).Assembly.GetManifestResourceStream("VoiceKey.ico"),16,16);
         using var tray=typeof(NativePanel).Assembly.GetManifestResourceStream("tray");
@@ -518,6 +522,21 @@ internal sealed partial class NativePanel : IDisposable
             }
             if(name=="About")
             {
+                var update=panel.Get<Button>("FetchUpdate");
+                panel.HasPending=()=>true;
+                panel.CanUpdate=()=>true;
+                if(panel.ReadyToInstall() || !update.IsEnabled || update.Content.ToString()!="Всё равно обновить" ||
+                   update.Background.ToString()!="#FFB4232D")throw new Exception("Missing pending text warning");
+                update.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,update));
+                if(!panel.ReadyToInstall())throw new Exception("Pending override failed");
+                panel.CanUpdate=()=>false;
+                if(panel.ReadyToInstall() || update.IsEnabled || update.Content.ToString()!="Обновить и перезапустить")
+                    throw new Exception("Update allowed during active work");
+                panel.CanUpdate=()=>true;
+                if(panel.ReadyToInstall())throw new Exception("Stale pending override");
+                panel.HasPending=()=>false;
+                if(!panel.ReadyToInstall())throw new Exception("Update blocked after copying");
+                update.Tag=null;
                 var releases=new[]{
                     new Release{tag_name="v"+currentVersion,body="### История\n- **Версии расшифровок**\\n- Модель и время\nSHA-256: test"},
                     new Release{tag_name="v0.1.5",body="Расшифровка файлов и автоудаление истории."}
@@ -623,6 +642,7 @@ internal sealed partial class NativePanel : IDisposable
         Console.WriteLine(cudaReady?"OK: installed CUDA selection":"OK: Ctrl+Space and settings saved without CUDA");
         panel.Combo("Backend").SelectedIndex=Packages.Nvidia && Packages.Cuda.Installed?1:0;
         panel.Combo("IdleTime").SelectedValue="0";
+        panel.Combo("LiveInterval").SelectedValue="400";
         panel.Switch("CursorStatus").IsChecked=true;
         Hotkey.CheckShortcut(panel.SetShortcut,()=>cfg.key);
         if(cfg.key!=86 || cfg.cursorStatus || panel.Get<Button>("Key").Content.ToString()!="V" ||
@@ -640,13 +660,13 @@ internal sealed partial class NativePanel : IDisposable
             cfg.Save(settingsPath);
             var reloaded=Settings.Load(settingsPath);
             if(reloaded.Active().acceleration!=cfg.Active().acceleration || !reloaded.cursorStatus || reloaded.key!=86 ||
-               reloaded.Active().idleSeconds!=0 || reloaded.FileProfile().idleSeconds!=0)
+               reloaded.Active().idleSeconds!=0 || reloaded.FileProfile().idleSeconds!=0 || reloaded.Active().liveIntervalMs!=400)
                 throw new Exception("Device and overlay settings lost after restart");
             using var reopened=new NativePanel(null,()=>reloaded,_=>{},()=>"Проверка");
             reopened.Create();
             reopened.Page("Home");
             if(reopened.Dash<TextBlock>("Keys").Text!="V" || reopened.Get<Button>("Key").Content.ToString()!="V" ||
-               reopened.Combo("IdleTime").SelectedValue as string!="0")
+               reopened.Combo("IdleTime").SelectedValue as string!="0" || reopened.Combo("LiveInterval").SelectedValue as string!="400")
                 throw new Exception("Shortcut display after restart");
             Console.WriteLine("OK: V capture, hold, release, Ctrl+V passthrough and settings reload");
         }
@@ -668,6 +688,7 @@ internal sealed partial class NativePanel : IDisposable
         try {noKey.FileProfile();throw new Exception("Missing key silently changed file provider");}
         catch(InvalidOperationException){}
         panel.Switch("Remote").IsChecked=true;
+        panel.Combo("Mode").SelectedIndex=1;
         foreach(var url in new[]{Providers.OpenRouter,Providers.HuggingFace})
         {
             panel.Combo("Provider").SelectedIndex=url==Providers.OpenRouter?0:1;
@@ -676,7 +697,11 @@ internal sealed partial class NativePanel : IDisposable
             panel.Get<PasswordBox>("Password").Password="test-only";
             panel.Save();
             if(panel.Snapshot().FileProfile().model!="test/file" || cfg.Active().url!=url || cfg.Active().protocol!="http" || cfg.Active().model!="test/model" ||
-               cfg.Active().Key()!="test-only")throw new Exception("Provider profile failed");
+                cfg.Active().Key()!="test-only")throw new Exception("Provider profile failed");
+            panel.QuickMode(true);
+            if(cfg.Active().protocol!="ws" || cfg.Active().LiveInterval!=400 ||
+               panel.Get<StackPanel>("LiveTiming").Visibility!=Visibility.Visible)throw new Exception("Cloud Live settings");
+            panel.QuickMode(false);
         }
         panel.Switch("Remote").IsChecked=false;
         panel.Save();

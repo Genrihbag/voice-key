@@ -149,6 +149,8 @@ async def stream(request):
                 if kind != "session.update" or event["model"] not in MODELS[:2]:
                     raise ValueError("model")
                 progressive = event["model"] == MODELS[0]
+                interval = event.get("interval_ms", 800)
+                preview_bytes = (interval if interval in (100, 200, 400, 800) else 800) * 32
                 phrases = Progressive() if progressive else Phrases()
                 worker = asyncio.create_task(consume())
             elif worker.done():
@@ -172,7 +174,7 @@ async def stream(request):
                     if chunk:
                         revision += 1
                         pending.put_nowait((chunk,0))
-                    elif progressive and len(phrases.buf)%(40*FRAME)==0 and phrases.quiet<10 and pending.empty():
+                    elif progressive and len(phrases.buf)%preview_bytes==0 and phrases.quiet<10 and pending.empty():
                         revision += 1
                         pending.put_nowait((bytes(phrases.buf),revision))
             else:

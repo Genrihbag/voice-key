@@ -16,7 +16,7 @@ internal static partial class Engine
         if(selected.url!=Profile.Local || !Packages.Ready(selected))
             throw new InvalidOperationException("Для теста выберите установленную локальную модель.");
         var p=new Profile {model=selected.model,acceleration=selected.acceleration,budget=selected.budget,
-            idleSeconds=selected.idleSeconds,protocol="ws"};
+            idleSeconds=selected.idleSeconds,liveIntervalMs=selected.liveIntervalMs,protocol="ws"};
         using var sample=typeof(Engine).Assembly.GetManifestResourceStream("benchmark.wav");
         using var input=new BinaryReader(sample);
         sample.Position=44;

@@ -249,7 +249,7 @@ internal static partial class Engine
         return " "+next;
     }
 
-    static int QuietCut(byte[] pcm,int size)
+    internal static int QuietCut(byte[] pcm,int size)
     {
         int best=size,lowest=int.MaxValue;
         for(int i=size-64000;i<=size-3200;i+=640)
@@ -297,21 +297,71 @@ internal static partial class Engine
         }
         return words.Length>prior.Length?" "+string.Join(" ",words.Skip(prior.Length)):"";
     }
-    internal static int PreviewDelay(bool onGpu,bool busy,long decodeMs)
+    internal static int PreviewDelay(int interval,bool busy,long decodeMs)
     {
-        if(!onGpu)return 800;
         if(busy)return 2000;
-        // Keep preview work near a third of wall time, even on slower laptops.
-        return (int)Math.Max(500,Math.Min(2000,decodeMs*3));
+        // Leave time for capture and insertion when a preview is slower than requested.
+        return (int)Math.Max(interval,Math.Min(2000,decodeMs*3));
     }
 
+    static void TinyLive(int interval,BlockingCollection<byte[]> queue,Action<string,bool,string> publish,CancellationToken cancel)
+    {
+        var prompt=Encoding.UTF8.GetBytes(lexicon.Prompt(""));
+        var transcript=new StringBuilder();
+        string previous="",sent="";
+        bool first=true;
+        void Push(byte[] buffer)
+        {
+            int size=buffer.Length;
+            cancel.ThrowIfCancellationRequested();
+            writer.Write((first?int.MinValue:0) | 0x40000000 | size/2);
+            writer.Write(buffer,0,size);
+            writer.Write(first?prompt.Length:0);
+            if(first)writer.Write(prompt);
+            first=false;
+            writer.Flush();
+            string committed=Clean(Read()),partial=Clean(Read());
+            cancel.ThrowIfCancellationRequested();
+            void Emit(string text)
+            {
+                if(text.Length==0)return;
+                if(sent.Length==0 && transcript.Length>0)text=" "+text;
+                transcript.Append(text);
+                publish(text,false,null);
+            }
+            if(committed.Length>0)
+            {
+                Emit(Remaining(sent,committed));
+                // A preview can already include the beginning of the next sentence.
+                sent=Remaining(committed,sent).TrimStart();
+                previous="";
+            }
+            string prefix=Stable(previous,partial);
+            if(prefix.Length>sent.Length && prefix.StartsWith(sent,StringComparison.Ordinal))
+            {
+                Emit(prefix.Substring(sent.Length));
+                sent=prefix;
+            }
+            previous=partial;
+        }
+        foreach(var block in Speech.LiveBlocks(queue.GetConsumingEnumerable(cancel),interval))Push(block);
+        Push(Array.Empty<byte>());
+        publish(transcript.ToString(),true,null);
+    }
     static void Consume(Profile p,BlockingCollection<byte[]> queue,Action<string,bool,string> publish,CancellationToken cancel)
     {
         lexicon=new Lexicon(p.dictionary,p.topics);
-        bool live=p.protocol=="ws",fast=gpu || Packages.Model(p).CpuOnly || p.model.StartsWith("parakeet");
+        int interval=p.LiveInterval;
+        bool live=!p.fileInput && p.protocol=="ws";
+        if(live && Packages.Model(p).Tiny)
+        {
+            TinyLive(interval,queue,publish,cancel);
+            return;
+        }
+        bool fast=gpu || Packages.Model(p).CpuOnly || p.model.StartsWith("parakeet");
         int maxBytes=32000*(p.fileInput?28:12);
         var pcm=new byte[maxBytes+640];
-        int length=0,quiet=0,voiced=0,next=32000;
+        int length=0,quiet=0,voiced=0,next=32*interval;
         var transcript=new StringBuilder();
         string sent="",previous="",lastPhrase="";
         byte[] context=null;
@@ -356,7 +406,7 @@ internal static partial class Engine
                 Buffer.BlockCopy(pcm,cut,pcm,0,length);
                 for(int pos=0;pos<length;pos+=640)Measure(pcm,pos,Math.Min(640,length-pos));
             }
-            next=32000;sent=previous="";
+            next=32*interval;sent=previous="";
         }
         void Measure(byte[] data,int offset,int n)
         {
@@ -376,10 +426,10 @@ internal static partial class Engine
                 int pauseFrames=p.fileInput && length<18*32000?80:20;
                 if(quiet>=pauseFrames && length>=64000){Finish();continue;}
                 if(length>=maxBytes){Finish(true);continue;}
-                if(!live || !fast || length<next || length>32000*10 || quiet>=8 || voiced<5 || queue.Count>0 || queue.IsAddingCompleted)continue;
+                if(!live || length<next || length>32000*10 || quiet>=8 || voiced<5 || queue.Count>0 || queue.IsAddingCompleted)continue;
                 var elapsed=Stopwatch.StartNew();
                 var current=Decode(pcm,length,previous==""?lastPhrase:previous);
-                next=length+32*PreviewDelay(gpu,busyGpu,elapsed.ElapsedMilliseconds);
+                next=length+32*PreviewDelay(interval,gpu && busyGpu,elapsed.ElapsedMilliseconds);
                 cancel.ThrowIfCancellationRequested();
                 string prefix=Stable(previous,current);
                 if(prefix.Length>sent.Length && prefix.StartsWith(sent,StringComparison.Ordinal))

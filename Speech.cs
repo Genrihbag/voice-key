@@ -98,6 +98,73 @@ internal static class Speech
         return (string)new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(await result.Content.ReadAsStringAsync())["text"];
     }
 
+#if NATIVE
+    internal static IEnumerable<byte[]> LiveBlocks(IEnumerable<byte[]> source,int interval)
+    {
+        var buffer=new byte[32*interval];
+        int used=0;
+        foreach(var data in source)
+        {
+            for(int offset=0;offset<data.Length;)
+            {
+                int n=Math.Min(buffer.Length-used,data.Length-offset);
+                Buffer.BlockCopy(data,offset,buffer,used,n);
+                used+=n;offset+=n;
+                if(used!=buffer.Length)continue;
+                yield return buffer;
+                buffer=new byte[buffer.Length];
+                used=0;
+            }
+        }
+        if(used>0){Array.Resize(ref buffer,used);yield return buffer;}
+    }
+
+    // HTTP providers bill per request. Send each phrase only once, without overlapping previews.
+    internal static async Task CloudLive(IEnumerable<byte[]> blocks,int interval,
+        Func<byte[],Task<string>> transcribe,Action<string,bool,string> publish,CancellationToken cancel)
+    {
+        var pcm=new byte[32000*9];
+        var text=new StringBuilder();
+        int length=0,quiet=0;
+        async Task Flush(int cut)
+        {
+            cancel.ThrowIfCancellationRequested();
+            using var wav=new MemoryStream();
+            wav.Position=44;
+            wav.Write(pcm,0,cut);
+            string phrase=(await transcribe(Wav(wav))).Trim();
+            cancel.ThrowIfCancellationRequested();
+            if(phrase.Length>0)
+            {
+                string delta=text.Length==0?phrase:Engine.JoinPhrase(text[text.Length-1],phrase,true);
+                text.Append(delta);
+                publish(delta,false,null);
+            }
+            length-=cut;
+            Buffer.BlockCopy(pcm,cut,pcm,0,length);
+            quiet=0;
+        }
+        foreach(var block in blocks)
+        {
+            cancel.ThrowIfCancellationRequested();
+            Buffer.BlockCopy(block,0,pcm,length,block.Length);
+            length+=block.Length;
+            for(int i=0;i<block.Length;i+=640)
+            {
+                int n=Math.Min(640,block.Length-i);
+                long energy=0;
+                for(int j=i;j<i+n-1;j+=2){int sample=BitConverter.ToInt16(block,j);energy+=sample*sample;}
+                quiet=energy>150L*150*n/2?0:quiet+n;
+            }
+            if(quiet==length){length=quiet=0;continue;}
+            if(quiet>=32*interval && length>=32000)await Flush(length);
+            else if(length>=32000*8)await Flush(Engine.QuietCut(pcm,length));
+        }
+        if(length>0)await Flush(length);
+        publish(text.ToString(),true,null);
+    }
+#endif
+
     public static async Task Run(Profile profile, Action<Action<byte[]>> record, ManualResetEvent stop,
                                  Action<string,bool,string> publish, CancellationToken cancel, Task turn=null)
     {
@@ -134,14 +201,27 @@ internal static class Speech
         {
             await turn;
             token.ThrowIfCancellationRequested();
+            var audio=blocks.GetConsumingEnumerable(token);
+#if NATIVE
+            audio=LiveBlocks(audio,profile.LiveInterval);
+            if(Providers.Supported(profile.url))
+            {
+                await CloudLive(audio,profile.LiveInterval,wav=>Providers.Transcribe(profile,wav,token),publish,token);
+                return;
+            }
+#endif
             timeout.CancelAfter(6000);
             await ws.ConnectAsync(uri,token);
             if ((string)(await Receive(ws,token))["type"]!="session.created")
                 throw new IOException("Не удалось открыть сессию распознавания.");
+#if NATIVE
+            await Send(ws,new { type="session.update", model=profile.model, interval_ms=profile.LiveInterval },token);
+#else
             await Send(ws,new { type="session.update", model=profile.model },token);
+#endif
             timeout.CancelAfter(Timeout.Infinite);
             receiver = Listen(ws,publish,token);
-            foreach (var block in blocks.GetConsumingEnumerable(token))
+            foreach (var block in audio)
             {
                 if (receiver.IsCompleted) { await receiver; return; }
                 timeout.CancelAfter(8000);

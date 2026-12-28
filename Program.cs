@@ -164,7 +164,8 @@ internal sealed class VoiceKey : ApplicationContext
         },null,Timeout.Infinite,false);
         panel.CanStartFile=()=>!quitting && !hotkey.Down && jobs.All(j=>j.done);
         panel.CopyPending=()=>CopyRemainder(jobs.FirstOrDefault(j=>j.Pending && j.notified));
-        panel.CanUpdate=()=>!quitting && !hotkey.Down && jobs.Count==0 && !delivering && !panel.FileBusy && !panel.BenchmarkBusy && !panel.Exporting;
+        panel.CanUpdate=()=>!quitting && !hotkey.Down && jobs.All(j=>j.done) && !delivering && !panel.FileBusy && !panel.BenchmarkBusy && !panel.Exporting;
+        panel.HasPending=()=>jobs.Any(j=>j.Pending);
         panel.ExitForUpdate=()=>{
             quitting=true;
             ui.BeginInvoke(new Action(ExitThread));

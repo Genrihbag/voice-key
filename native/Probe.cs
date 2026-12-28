@@ -103,6 +103,18 @@ internal static class Probe
             }
             if(args[2]=="validation")
             {
+                var speech=new byte[32000+6400+16000];
+                for(int i=1;i<speech.Length;i+=2)if(i<32000 || i>=38400)speech[i]=4;
+                var liveBlocks=Speech.LiveBlocks(new[]{speech.Take(3100).ToArray(),speech.Skip(3100).ToArray()},200);
+                var uploaded=new System.Collections.Generic.List<byte>();
+                int requests=0;
+                string deltas="",complete=null;
+                Speech.CloudLive(liveBlocks,200,wav=>{
+                    uploaded.AddRange(wav.Skip(44));
+                    return Task.FromResult(++requests==1?"Привет.":"Проверка.");
+                },(text,final,_)=>{if(final)complete=text;else deltas+=text;},CancellationToken.None).GetAwaiter().GetResult();
+                if(requests!=2 || !uploaded.SequenceEqual(speech) || complete!="Привет. Проверка." || deltas!=complete)
+                    throw new Exception("Cloud Live lost or repeated audio or text");
                 if(Hub.Parse("https://huggingface.co/TelegramMessenger/TinyASR?utm_source=test").Repo!="TelegramMessenger/TinyASR" ||
                    !Hub.Parse("https://github.com/dkaraush/tinyasr").Git || Hub.Parse("tinyasr")!=null)
                     throw new Exception("Hub search");
@@ -178,8 +190,8 @@ internal static class Probe
                    Packages.ParseGpu("8192, 4096, [N/A]").free!=4096 ||
                    Packages.ParseGpu("4096, 8192, 30").free!=0 ||
                    Packages.ParseGpu("N/A").free!=0)throw new Exception("GPU sample");
-                if(Engine.PreviewDelay(true,false,100)!=500 || Engine.PreviewDelay(true,false,400)!=1200 ||
-                   Engine.PreviewDelay(true,true,80)!=2000 || Engine.PreviewDelay(false,false,100)!=800)
+                if(Engine.PreviewDelay(100,false,20)!=100 || Engine.PreviewDelay(200,false,400)!=1200 ||
+                   Engine.PreviewDelay(400,true,80)!=2000 || Engine.PreviewDelay(800,false,100)!=800)
                     throw new Exception("Live timing");
                 try
                 {

@@ -250,12 +250,22 @@
               <Button Name="DataFolder" HorizontalAlignment="Left" Content="Открыть папку данных"/>
             </StackPanel></Border>
             <Border Style="{StaticResource Card}"><StackPanel>
-              <TextBlock Name="ModeLabel" Text="Вставка" FontWeight="SemiBold"/>
-              <ComboBox Name="Mode" AutomationProperties.Name="Режим вставки">
+              <TextBlock Text="Режим диктовки" FontWeight="SemiBold"/>
+              <ComboBox Name="Mode" AutomationProperties.Name="Режим диктовки">
                 <ComboBoxItem>Live · во время диктовки</ComboBoxItem>
                 <ComboBoxItem>Final · после диктовки</ComboBoxItem>
               </ComboBox>
               <TextBlock Name="ModeHint" Style="{StaticResource Hint}"/>
+              <StackPanel Name="LiveTiming">
+                <TextBlock Text="Интервал Live"/>
+                <ComboBox Name="LiveInterval" SelectedValuePath="Tag" AutomationProperties.Name="Интервал Live">
+                  <ComboBoxItem Tag="100">100 мс</ComboBoxItem>
+                  <ComboBoxItem Tag="200">200 мс · по умолчанию</ComboBoxItem>
+                  <ComboBoxItem Tag="400">400 мс</ComboBoxItem>
+                  <ComboBoxItem Tag="800">800 мс</ComboBoxItem>
+                </ComboBox>
+                <TextBlock Style="{StaticResource Hint}" Text="Общий для всех моделей. Скорость появления текста зависит от модели и нагрузки."/>
+              </StackPanel>
               <CheckBox Name="LiveProofreading" Content="Исправлять орфографию и пунктуацию"/>
               <CheckBox Name="Proofreading" Content="Исправлять орфографию и пунктуацию"/>
             </StackPanel></Border>
@@ -354,7 +364,20 @@
               <TextBlock Name="Version" FontSize="21" FontWeight="SemiBold"/>
               <Button Name="CheckUpdate" HorizontalAlignment="Right" Content="Проверить обновления"/>
               <TextBlock Name="UpdateStatus" Style="{StaticResource Hint}"/>
-              <Button Name="FetchUpdate" Content="Обновить и перезапустить" HorizontalAlignment="Right" Visibility="Collapsed"/>
+              <Button Name="FetchUpdate" HorizontalAlignment="Right" Visibility="Collapsed">
+                <Button.Style>
+                  <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                    <Setter Property="Content" Value="Обновить и перезапустить"/>
+                    <Style.Triggers>
+                      <Trigger Property="Tag" Value="Force">
+                        <Setter Property="Content" Value="Всё равно обновить"/>
+                        <Setter Property="Background" Value="#B4232D"/>
+                        <Setter Property="Foreground" Value="White"/>
+                      </Trigger>
+                    </Style.Triggers>
+                  </Style>
+                </Button.Style>
+              </Button>
             </StackPanel></Border>
             <DockPanel Margin="0,0,0,10">
               <Button Name="Releases" Content="GitHub ↗" DockPanel.Dock="Right" Padding="12,7"/>

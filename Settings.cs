@@ -16,6 +16,8 @@ internal sealed class Profile
     public string acceleration {get;set;}="auto";
     public int budget {get;set;}=1;
     public int idleSeconds {get;set;}=30;
+    public int liveIntervalMs {get;set;}=200;
+    internal int LiveInterval=>liveIntervalMs==100 || liveIntervalMs==400 || liveIntervalMs==800?liveIntervalMs:200;
     internal bool fileInput;
     public string dictionary {get;set;}="";
     public int[] topics {get;set;}=Array.Empty<int>();

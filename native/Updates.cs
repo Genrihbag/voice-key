@@ -13,11 +13,12 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Reflection;
 
-[assembly:AssemblyVersion("0.1.8.0")]
-[assembly:AssemblyFileVersion("0.1.8.0")]
+[assembly:AssemblyVersion("0.1.9.0")]
+[assembly:AssemblyFileVersion("0.1.9.0")]
 internal sealed partial class NativePanel
 {
     public Func<bool> CanUpdate;
+    public Func<bool> HasPending;
     public Action ExitForUpdate;
     const string Repo="Genrihbag/voice-key";
     const string Releases="https://github.com/"+Repo+"/releases";
@@ -106,12 +107,25 @@ internal sealed partial class NativePanel
         }
         return string.Join("\n",lines);
     }
+    bool skipPending;
+    bool ReadyToInstall()
+    {
+        bool ready=CanUpdate() && transfers.Count==0;
+        if(ready && (!HasPending() || skipPending))return true;
+        skipPending=false;
+        var fetch=Get<Button>("FetchUpdate");
+        fetch.Tag=ready?"Force":null;
+        fetch.IsEnabled=ready;
+        Label("UpdateStatus",ready?"В трее остался текст. Скопируйте его перед обновлением. При перезапуске очередь вставки очистится.":
+            "Ожидаю завершения диктовки, вставки, обработки файлов и загрузок.");
+        return false;
+    }
     void InitUpdates()
     {
         Label("Version","VoiceKey "+currentVersion);
         Label("SidebarVersion","v"+currentVersion);
         var cards=Get<ItemsControl>("ReleaseList");
-        cards.ItemsSource=new[]{new Release{tag_name="v"+currentVersion,body="Тест скорости, настройка выгрузки модели и исправления горячих клавиш и CUDA."}};
+        cards.ItemsSource=new[]{new Release{tag_name="v"+currentVersion,body="Потоковый Live для TinyASR, настройка интервала и обновление без копирования текста из трея."}};
         var check=Get<Button>("CheckUpdate");
         var fetch=Get<Button>("FetchUpdate");
         Release latest=null;
@@ -136,16 +150,19 @@ internal sealed partial class NativePanel
             finally {check.IsEnabled=true;}
         };
         fetch.Click+=async(s,e)=>{
+            if(fetch.Tag as string=="Force")
+            {
+                skipPending=CanUpdate() && transfers.Count==0;
+                fetch.IsEnabled=false;
+                return;
+            }
+            skipPending=false;
             check.IsEnabled=fetch.IsEnabled=false;
             try
             {
                 Label("UpdateStatus","Скачиваю обновление…");
                 var file=await DownloadUpdate(latest,new Progress<string>(v=>Label("UpdateStatus",v)),lifetime.Token);
-                while(!CanUpdate() || transfers.Count!=0)
-                {
-                    Label("UpdateStatus","Ожидаю завершения диктовки, обработки файлов и загрузок. Если остался текст, заберите его в трее.");
-                    await Task.Delay(500,lifetime.Token);
-                }
+                while(!ReadyToInstall())await Task.Delay(250,lifetime.Token);
                 lifetime.Token.ThrowIfCancellationRequested();
                 using(var guard=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read))
                 using(var hash=SHA256.Create())
@@ -162,7 +179,7 @@ internal sealed partial class NativePanel
                 ExitForUpdate();
             }
             catch(Exception ex){Label("UpdateStatus",ex is InvalidDataException?ex.Message:"Не удалось обновить приложение. Откройте релиз на GitHub.");}
-            finally {check.IsEnabled=fetch.IsEnabled=true;}
+            finally {fetch.Tag=null;check.IsEnabled=fetch.IsEnabled=true;}
         };
     }
 }
