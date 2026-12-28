@@ -93,14 +93,14 @@ async def stream(request):
     async def consume():
         transcript = pending_mark = ""
         prior_audio, prior_words = b"", []
-        sent, previous = [], []
+        sent, history = [], []
         while (item := await pending.get()) is not None:
             audio, preview = item
             if preview and preview != revision:
                 continue
             if not has_voice(audio):
                 if not preview:
-                    prior_audio, prior_words, sent, previous = b"", [], [], []
+                    prior_audio, prior_words, sent, history = b"", [], [], []
                 continue
             if not progressive:
                 transcript = (transcript + " " + " ".join(await recognize(audio))).strip()
@@ -116,8 +116,12 @@ async def stream(request):
             if words is None and prior_audio and not preview:
                 words = await recognize(audio)
             words = words or []
-            fresh = confirmed(sent,previous,words,not preview)
-            previous = words
+            if preview:
+                history.append(words)
+                history = history[-confirmations:]
+                fresh = min((confirmed(sent, prior, words, False) for prior in history[:-1]), key=len) if len(history)==confirmations else []
+            else:
+                fresh = confirmed(sent, [], words, True)
             if sent:
                 boundary = punctuation(words[len(sent)-1]) if len(words)>=len(sent) else pending_mark
             text = " ".join(fresh)
@@ -134,7 +138,7 @@ async def stream(request):
                 sent.extend(fresh)
             else:
                 prior_audio, prior_words = audio, words
-                sent, previous = [], []
+                sent, history = [], []
         await ws.send_json({"type":"transcription.done", "text":transcript+pending_mark})
 
     worker = None
@@ -150,6 +154,9 @@ async def stream(request):
                     raise ValueError("model")
                 progressive = event["model"] == MODELS[0]
                 interval = event.get("interval_ms", 800)
+                confirmations = event.get("confirmations", 2)
+                if type(confirmations) is not int or not 2 <= confirmations <= 5:
+                    confirmations = 2
                 preview_bytes = (interval if interval in (100, 200, 400, 800) else 800) * 32
                 phrases = Progressive() if progressive else Phrases()
                 worker = asyncio.create_task(consume())

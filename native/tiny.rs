@@ -50,13 +50,13 @@ fn main() -> io::Result<()> {
         let mut bytes = vec![0; n * 2];
         input.read_exact(&mut bytes)?;
         let prompt = block(&mut input, 65536)?;
-        let prompt = std::str::from_utf8(&prompt).unwrap_or("");
+        let phrases: Vec<_> = std::str::from_utf8(&prompt).unwrap_or("").lines().collect();
         let pcm: Vec<_> = bytes.chunks_exact(2)
             .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect();
         if count & 0x4000_0000 != 0 {
             if count & 0x8000_0000 != 0 {
                 let mut live = Session::new(&models, "ru", Default::default()).unwrap();
-                if !prompt.is_empty() { live.set_context(&[(prompt, 1.0)], 0.0); }
+                if !phrases.is_empty() { live.set_context_phrases(&phrases, 0.0); }
                 session = Some(live);
                 partial.clear();
             }
@@ -82,7 +82,7 @@ fn main() -> io::Result<()> {
             continue;
         }
         let mut file = Transcription::new(&models, "ru", 4).unwrap();
-        if !prompt.is_empty() { file.set_context(&[(prompt, 1.0)], 0.0); }
+        if !phrases.is_empty() { file.set_context_phrases(&phrases, 0.0); }
         file.push(&pcm);
         file.finish();
         let mut text = String::new();

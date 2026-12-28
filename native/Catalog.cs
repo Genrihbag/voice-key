@@ -306,7 +306,7 @@ internal sealed partial class NativePanel
             .Select(pair=>VisibleTile(new Tile {
                 Topic=pair.Key,Title=pair.Value,Installed=Lexicon.Installed(pair.Key),Active=enabled.Contains(pair.Key),
                 Enabled=true,Summary=pair.Key==Lexicon.Tech?"Ustno · замены":"Викисловарь · ≈ "+Lexicon.Counts(pair.Key)+" статей",
-                Details=(pair.Key==Lexicon.Tech?"IT-замены · MIT":"Подсказки для Whisper · CC BY-SA 4.0")+"\n"+Lexicon.Source(pair.Key)
+                Details=(pair.Key==Lexicon.Tech?"IT-замены · MIT":"Подсказки для Whisper и TinyASR · CC BY-SA 4.0")+"\n"+Lexicon.Source(pair.Key)
             })).OrderByDescending(t=>t.Active).ThenByDescending(t=>t.Installed).ToArray();
         FilterTopics();
     }

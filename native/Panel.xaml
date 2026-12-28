@@ -259,12 +259,20 @@
               <StackPanel Name="LiveTiming">
                 <TextBlock Text="Интервал Live"/>
                 <ComboBox Name="LiveInterval" SelectedValuePath="Tag" AutomationProperties.Name="Интервал Live">
-                  <ComboBoxItem Tag="100">100 мс</ComboBoxItem>
-                  <ComboBoxItem Tag="200">200 мс · по умолчанию</ComboBoxItem>
+                  <ComboBoxItem Tag="100">100 мс · по умолчанию</ComboBoxItem>
+                  <ComboBoxItem Tag="200">200 мс</ComboBoxItem>
                   <ComboBoxItem Tag="400">400 мс</ComboBoxItem>
                   <ComboBoxItem Tag="800">800 мс</ComboBoxItem>
                 </ComboBox>
                 <TextBlock Style="{StaticResource Hint}" Text="Общий для всех моделей. Скорость появления текста зависит от модели и нагрузки."/>
+                <TextBlock Text="Стабильность Live"/>
+                <ComboBox Name="LiveConfirmations" SelectedValuePath="Tag" AutomationProperties.Name="Стабильность Live">
+                  <ComboBoxItem Tag="2">×2 · Быстро</ComboBoxItem>
+                  <ComboBoxItem Tag="3">×3 · Баланс (по умолчанию)</ComboBoxItem>
+                  <ComboBoxItem Tag="4">×4 · Осторожно</ComboBoxItem>
+                  <ComboBoxItem Tag="5">×5 · Максимальная проверка</ComboBoxItem>
+                </ComboBox>
+                <TextBlock Name="StabilityHint" Style="{StaticResource Hint}"/>
               </StackPanel>
               <CheckBox Name="LiveProofreading" Content="Исправлять орфографию и пунктуацию"/>
               <CheckBox Name="Proofreading" Content="Исправлять орфографию и пунктуацию"/>

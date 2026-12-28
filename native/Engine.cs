@@ -178,7 +178,7 @@ internal static partial class Engine
     }
     static string Decode(byte[] data,int length,string draft,bool file=false)
     {
-        var prompt=Encoding.UTF8.GetBytes(lexicon.Prompt(draft));
+        var prompt=Encoding.UTF8.GetBytes(active.StartsWith("tinyasr-")?lexicon.TinyPrompt():lexicon.Prompt(draft));
         string Pass(bool full)
         {
             writer.Write(length/2 | (full?int.MinValue:0));writer.Write(data,0,length);
@@ -282,6 +282,13 @@ internal static partial class Engine
         if(partial.Success)end=Math.Min(end,partial.Index);
         return b.Substring(0,end).TrimEnd().TrimEnd('.',',','!','?',':',';','…');
     }
+    internal static string TinyPrefix(string previous,string current,bool starting)
+    {
+        // The last word of a longer preview is often revised when the next audio arrives.
+        if(starting && current.IndexOf(' ')<0)
+            return Stable(previous.TrimEnd('.',',','!','?',':',';','…')+" ",current.TrimEnd('.',',','!','?',':',';','…')+" ");
+        return Stable(previous+" ",current);
+    }
     internal static string Remaining(string sent,string current)
     {
         if(current.StartsWith(sent,StringComparison.Ordinal))return current.Substring(sent.Length);
@@ -297,6 +304,32 @@ internal static partial class Engine
         }
         return words.Length>prior.Length?" "+string.Join(" ",words.Skip(prior.Length)):"";
     }
+    internal static string LiveDelta(string sent,string prefix)
+    {
+        if(prefix.StartsWith(sent,StringComparison.Ordinal))return prefix.Substring(sent.Length);
+        // A revised comma or casing earlier in the phrase must not stall subsequent words.
+        var prior=Words(sent);
+        var current=Regex.Matches(prefix,@"[\p{L}\d]+");
+        if(prior.Length==0 || current.Count==0)return "";
+        var words=Words(prefix);
+        int end=prior.Length;
+        if(!prior.SequenceEqual(words.Take(end)))
+        {
+            if(end<2)return "";
+            int match=0;
+            for(int i=1;i<words.Length;i++)
+                if(words[i-1]==prior[end-2] && words[i]==prior[end-1])
+                {
+                    if(match!=0)return "";
+                    match=i+1;
+                }
+            if(match==0 || match==words.Length)return "";
+            end=match;
+        }
+        if(end>=current.Count)return "";
+        var last=current[end-1];
+        return prefix.Substring(last.Index+last.Length);
+    }
     internal static int PreviewDelay(int interval,bool busy,long decodeMs)
     {
         if(busy)return 2000;
@@ -304,11 +337,26 @@ internal static partial class Engine
         return (int)Math.Max(interval,Math.Min(2000,decodeMs*3));
     }
 
-    static void TinyLive(int interval,BlockingCollection<byte[]> queue,Action<string,bool,string> publish,CancellationToken cancel)
+    internal static string Confirmed(Queue<string> history,string current,int count,bool tiny,bool starting)
     {
-        var prompt=Encoding.UTF8.GetBytes(lexicon.Prompt(""));
+        string prefix=current;
+        foreach(string prior in history)
+        {
+            string match=tiny?TinyPrefix(prior,current,starting):Stable(prior,current);
+            if(match.Length<prefix.Length)prefix=match;
+        }
+        history.Enqueue(current);
+        if(history.Count<count)return "";
+        history.Dequeue();
+        return prefix;
+    }
+
+    static void TinyLive(Profile p,BlockingCollection<byte[]> queue,Action<string,bool,string> publish,CancellationToken cancel)
+    {
+        var prompt=Encoding.UTF8.GetBytes(lexicon.TinyPrompt());
         var transcript=new StringBuilder();
-        string previous="",sent="";
+        var history=new Queue<string>();
+        string sent="";
         bool first=true;
         void Push(byte[] buffer)
         {
@@ -334,28 +382,28 @@ internal static partial class Engine
                 Emit(Remaining(sent,committed));
                 // A preview can already include the beginning of the next sentence.
                 sent=Remaining(committed,sent).TrimStart();
-                previous="";
+                history.Clear();
             }
-            string prefix=Stable(previous,partial);
-            if(prefix.Length>sent.Length && prefix.StartsWith(sent,StringComparison.Ordinal))
+            string prefix=lexicon.CompleteWords(Confirmed(history,partial,p.Confirmations,true,transcript.Length==0));
+            string delta=LiveDelta(sent,prefix);
+            if(delta.Length>0)
             {
-                Emit(prefix.Substring(sent.Length));
+                Emit(delta);
                 sent=prefix;
             }
-            previous=partial;
         }
-        foreach(var block in Speech.LiveBlocks(queue.GetConsumingEnumerable(cancel),interval))Push(block);
+        foreach(var block in Speech.LiveBlocks(queue.GetConsumingEnumerable(cancel),p.LiveInterval))Push(block);
         Push(Array.Empty<byte>());
         publish(transcript.ToString(),true,null);
     }
     static void Consume(Profile p,BlockingCollection<byte[]> queue,Action<string,bool,string> publish,CancellationToken cancel)
     {
-        lexicon=new Lexicon(p.dictionary,p.topics);
+        lexicon=new Lexicon(p.dictionary,p.topics,Packages.Model(p).Tiny);
         int interval=p.LiveInterval;
         bool live=!p.fileInput && p.protocol=="ws";
         if(live && Packages.Model(p).Tiny)
         {
-            TinyLive(interval,queue,publish,cancel);
+            TinyLive(p,queue,publish,cancel);
             return;
         }
         bool fast=gpu || Packages.Model(p).CpuOnly || p.model.StartsWith("parakeet");
@@ -364,6 +412,7 @@ internal static partial class Engine
         int length=0,quiet=0,voiced=0,next=32*interval;
         var transcript=new StringBuilder();
         string sent="",previous="",lastPhrase="";
+        var history=new Queue<string>();
         byte[] context=null;
         bool paused=false;
         void Emit(string suffix)
@@ -407,6 +456,7 @@ internal static partial class Engine
                 for(int pos=0;pos<length;pos+=640)Measure(pcm,pos,Math.Min(640,length-pos));
             }
             next=32*interval;sent=previous="";
+            history.Clear();
         }
         void Measure(byte[] data,int offset,int n)
         {
@@ -431,10 +481,11 @@ internal static partial class Engine
                 var current=Decode(pcm,length,previous==""?lastPhrase:previous);
                 next=length+32*PreviewDelay(interval,gpu && busyGpu,elapsed.ElapsedMilliseconds);
                 cancel.ThrowIfCancellationRequested();
-                string prefix=Stable(previous,current);
-                if(prefix.Length>sent.Length && prefix.StartsWith(sent,StringComparison.Ordinal))
+                string prefix=lexicon.CompleteWords(Confirmed(history,current,p.Confirmations,false,false));
+                string delta=LiveDelta(sent,prefix);
+                if(delta.Length>0)
                 {
-                    Emit(prefix.Substring(sent.Length));
+                    Emit(delta);
                     sent=prefix;
                 }
                 previous=current;

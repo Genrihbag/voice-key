@@ -31,6 +31,20 @@ internal static class Probe
             if(Engine.Stable("два слова","два слова позже")!="два" ||
                Engine.Remaining("Проверь код","Проверь код. Дальше.")!=". Дальше.")
                 throw new Exception("Prefix check");
+            var early=Engine.TinyPrefix("Проверь.","Проверь.",true);
+            var later=Engine.TinyPrefix("Проверь, пожалуйста, сколько","Проверь, пожалуйста, сколько времени.",false);
+            var correction=new Proofreader.Stream();
+            if(early!="Проверь" || Engine.TinyPrefix("Про","Проверь.",true)!="" ||
+               Engine.TinyPrefix("Сколько времени.","Сколько времени.",false)!="Сколько" ||
+               correction.Push(early,false,true)!=early ||
+               correction.Push(Engine.LiveDelta(early,later),false,true)!=", пожалуйста, сколько" ||
+               Engine.Remaining(later,"Проверь, пожалуйста, сколько!")!="!")
+                throw new Exception("Early Live words and deferred punctuation");
+            if(Engine.LiveDelta("Думаю что","Думаю, что пора")!=" пора" ||
+               Engine.LiveDelta("Это тест","это тест, продолжаем")!=", продолжаем" ||
+               Engine.LiveDelta("Неверное начало этой фразы","Начало этой фразы другое")!=" другое" ||
+               Engine.LiveDelta("Раз два","Совсем другой текст")!="")
+                throw new Exception("Live preview resync");
             if(!Engine.HasLoop("Проверка связи. Проверка связи.") ||
                 !Engine.HasLoop("Приём — прием, приём.") || Engine.HasLoop("Приём. Проверяю звук.") ||
                 Engine.Choose("Приём, приём, приём.","Приём, приём.")!="Приём, приём." ||
@@ -183,6 +197,19 @@ internal static class Probe
             }
             if(args[2]=="resources")
             {
+                foreach(int level in new[]{2,3,4,5})
+                {
+                    var previews=new System.Collections.Generic.Queue<string>();
+                    Engine.Confirmed(previews,"Другая версия",level,false,false);
+                    for(int i=1;i<=level;i++)
+                        if(Engine.Confirmed(previews,"Точная версия",level,false,false)!=(i==level?"Точная":""))
+                            throw new Exception("Live stability level "+level);
+                }
+                if(Engine.WordErrors("Всё, готово!","все готово").errors!=0 ||
+                   Engine.WordErrors("Один два три","Один три").errors!=1 ||
+                   Engine.WordErrors("Один два три","Один четыре три").errors!=1 ||
+                   Engine.WordErrors("Да","да да да").errors!=2 ||
+                   Engine.WordErrors(Engine.ReferenceText,"").count!=13)throw new Exception("WER");
                 var p=new Profile();
                 if(p.budget!=1 || p.idleSeconds!=30)throw new Exception("Default resource profile changed");
                 var sample=Packages.ParseGpu("8192, 4100, 0\r\n");
@@ -206,6 +233,8 @@ internal static class Probe
             {
                 Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
                 var test=new Profile{model=args[3],acceleration=args[4],idleSeconds=0};
+                if(args.Length>6)test.liveConfirmations=int.Parse(args[6]);
+                if(args.Length>7)test.liveIntervalMs=int.Parse(args[7]);
                 var result=Engine.Benchmark(test,new Progress<string>(),CancellationToken.None);
                 if(result.Count<8 || Engine.Device!=(test.acceleration=="cuda"?"GPU":"CPU"))
                     throw new Exception("Benchmark result missing");
@@ -256,6 +285,10 @@ internal static class Probe
             if(args[2]=="words")
             {
                 var test=new Lexicon("архи кад = Archicad\nРевит\tRevit\nBIM",Array.Empty<int>());
+                var tinyWords=new Lexicon("архи кад = Archicad\nтини аср = Свой термин\nМой проект",Array.Empty<int>(),true);
+                if(tinyWords.Replace("Тинни АСР, Тинни ACP. Тини АСР!")!="TinyASR, TinyASR. Свой термин!" ||
+                   tinyWords.CompleteWords("Открой архи")!="Открой" || tinyWords.CompleteWords("Открой Archicad")!="Открой Archicad" ||
+                   !tinyWords.TinyPrompt().Split('\n').Contains("Мой проект"))throw new Exception("TinyASR dictionary");
                 if(test.Replace("архи кад, Ревит и докер")!="Archicad, Revit и докер" ||
                    Lexicon.Names.Count!=135 || !test.Prompt("").Contains("BIM"))
                     throw new Exception("Vocabulary error");
@@ -314,7 +347,7 @@ internal static class Probe
             if(args.Length>4 && args[4]=="synthetic")
             {
                 if(!finalOnly && !partial)throw new Exception("No Live output");
-                string expected="Проверь, пожалуйста, сколько свободного места осталось на сервере. А потом открой настройки проекта.";
+                string expected=Engine.ReferenceText;
                 Console.WriteLine(sent);
                 string Normalize(string s)=>System.Text.RegularExpressions.Regex.Replace(s.ToLowerInvariant(),@"[^\p{L}]","");
                 if(Normalize(sent)!=Normalize(expected))throw new Exception("Transcript differs");

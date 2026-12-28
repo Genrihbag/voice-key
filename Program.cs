@@ -84,6 +84,7 @@ internal sealed class VoiceKey : ApplicationContext
     Job current;
     Task previous=Task.CompletedTask;
     bool delivering;
+    bool deliveryRequested;
     string last="";
     bool quitting;
 
@@ -326,17 +327,19 @@ internal sealed class VoiceKey : ApplicationContext
             if(final)panel.Remember(j.text,j.started,"Диктовка",j.cfg.Active());
 #endif
             copy.Enabled=last.Length>0;
-            Pump();
+            if(delivering)deliveryRequested=true;
+            else Pump();
         }
         try
         {
 #if NATIVE
             bool correct=j.cfg.Active().protocol=="ws"?j.cfg.liveProofreading:j.cfg.proofreading;
             var correction=correct?new Proofreader.Stream():null;
+            bool completeWords=j.cfg.Active().url==Profile.Local && Packages.Model(j.cfg.Active()).Tiny;
 #endif
             await Task.Run(()=>Speech.Run(j.cfg.Active(),Capture,j.stop,(text,final,alternative)=>{
 #if NATIVE
-                if(correction!=null)text=correction.Push(text,final);
+                if(correction!=null)text=correction.Push(text,final,completeWords);
 #endif
                 ui.Invoke(new Action(()=>Publish(text,final,alternative)));
             },token,turn));
@@ -405,6 +408,11 @@ internal sealed class VoiceKey : ApplicationContext
             delivering=false;
             Refresh();
             if(quitting && jobs.All(j=>j.done))ExitThread();
+            else if(deliveryRequested && !quitting)
+            {
+                deliveryRequested=false;
+                ui.BeginInvoke(new Action(Pump));
+            }
         }
     }
 

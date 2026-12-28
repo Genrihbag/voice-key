@@ -215,7 +215,7 @@ internal static class Speech
             if ((string)(await Receive(ws,token))["type"]!="session.created")
                 throw new IOException("Не удалось открыть сессию распознавания.");
 #if NATIVE
-            await Send(ws,new { type="session.update", model=profile.model, interval_ms=profile.LiveInterval },token);
+            await Send(ws,new { type="session.update", model=profile.model, interval_ms=profile.LiveInterval, confirmations=profile.Confirmations },token);
 #else
             await Send(ws,new { type="session.update", model=profile.model },token);
 #endif

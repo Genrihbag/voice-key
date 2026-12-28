@@ -121,7 +121,7 @@ internal sealed partial class NativePanel : IDisposable
         Combo("Output").SelectedIndex=Array.IndexOf(outputs,cfg.output);
         Combo("Mode").SelectedIndex=cfg.Active().protocol=="ws"?0:1;
         Combo("Backend").SelectedIndex=Math.Max(0,Array.IndexOf(backends,local.acceleration));
-        foreach(var name in new[]{"Backend","Limits","IdleTime","LiveInterval","Mic","Mode","GestureMode","Output","HistoryDays","Provider","CloudModel"})
+        foreach(var name in new[]{"Backend","Limits","IdleTime","LiveInterval","LiveConfirmations","Mic","Mode","GestureMode","Output","HistoryDays","Provider","CloudModel"})
         {
             Combo(name).PreviewMouseWheel+=(s,e)=>{
                 var box=(ComboBox)s;
@@ -134,8 +134,8 @@ internal sealed partial class NativePanel : IDisposable
         Combo("Limits").SelectedIndex=local.budget>=0 && local.budget<=2?local.budget:1;
         Combo("IdleTime").SelectedValue=local.idleSeconds.ToString();
         if(Combo("IdleTime").SelectedIndex<0)Combo("IdleTime").SelectedIndex=0;
-        Combo("LiveInterval").SelectedValue=local.liveIntervalMs.ToString();
-        if(Combo("LiveInterval").SelectedIndex<0)Combo("LiveInterval").SelectedValue="200";
+        Combo("LiveInterval").SelectedValue=local.LiveInterval.ToString();
+        Combo("LiveConfirmations").SelectedValue=local.Confirmations.ToString();
         Combo("GestureMode").SelectedIndex=cfg.hold?0:1;
         Switch("Sound").IsChecked=cfg.sounds;
         Switch("CursorStatus").IsChecked=cfg.cursorStatus;
@@ -222,6 +222,9 @@ internal sealed partial class NativePanel : IDisposable
     {
         bool live=Combo("Mode").SelectedIndex==0;
         Get<StackPanel>("LiveTiming").Visibility=live?Visibility.Visible:Visibility.Collapsed;
+        Combo("LiveConfirmations").IsEnabled=!Cloud;
+        Label("StabilityHint",Cloud?"Провайдер возвращает готовые фразы без промежуточных версий.":
+            "Сколько раз подряд должен совпасть текст перед вставкой. Больше проверок — дольше ожидание.");
         Switch("LiveProofreading").Visibility=live?Visibility.Visible:Visibility.Collapsed;
         Switch("Proofreading").Visibility=live?Visibility.Collapsed:Visibility.Visible;
         Label("ModeHint",live && Cloud?"Аудио отправляется по фразам. Интервал задаёт паузу для отправки. Возможна оплата каждого запроса.":
@@ -377,6 +380,7 @@ internal sealed partial class NativePanel : IDisposable
             local.budget=Combo("Limits").SelectedIndex;
             local.idleSeconds=int.Parse((string)Combo("IdleTime").SelectedValue);
             local.liveIntervalMs=int.Parse((string)Combo("LiveInterval").SelectedValue);
+            local.liveConfirmations=int.Parse((string)Combo("LiveConfirmations").SelectedValue);
             local.protocol=Combo("Mode").SelectedIndex==0?"ws":"http";
             local.model=cfg.profiles["Локально"].model;
             local.dictionary=Input("Dictionary").Text;
@@ -388,7 +392,7 @@ internal sealed partial class NativePanel : IDisposable
             if(Switch("Remote").IsChecked==true)
             {
                 var p=new Profile {url=ProviderUrl,model=Cloud?(Combo("CloudModel").SelectedItem as string??""):Input("RemoteModel").Text.Trim(),
-                    protocol=local.protocol,liveIntervalMs=local.LiveInterval};
+                    protocol=local.protocol,liveIntervalMs=local.LiveInterval,liveConfirmations=local.Confirmations};
                 if(p.url==Profile.Local || p.model=="")throw new ArgumentException("Укажите адрес API и модель.");
                 p.Validate();
                 string key=Get<PasswordBox>("Password").Password.Trim();
@@ -643,6 +647,7 @@ internal sealed partial class NativePanel : IDisposable
         panel.Combo("Backend").SelectedIndex=Packages.Nvidia && Packages.Cuda.Installed?1:0;
         panel.Combo("IdleTime").SelectedValue="0";
         panel.Combo("LiveInterval").SelectedValue="400";
+        panel.Combo("LiveConfirmations").SelectedValue="4";
         panel.Switch("CursorStatus").IsChecked=true;
         Hotkey.CheckShortcut(panel.SetShortcut,()=>cfg.key);
         if(cfg.key!=86 || cfg.cursorStatus || panel.Get<Button>("Key").Content.ToString()!="V" ||
@@ -666,7 +671,8 @@ internal sealed partial class NativePanel : IDisposable
             reopened.Create();
             reopened.Page("Home");
             if(reopened.Dash<TextBlock>("Keys").Text!="V" || reopened.Get<Button>("Key").Content.ToString()!="V" ||
-               reopened.Combo("IdleTime").SelectedValue as string!="0" || reopened.Combo("LiveInterval").SelectedValue as string!="400")
+                reopened.Combo("IdleTime").SelectedValue as string!="0" || reopened.Combo("LiveInterval").SelectedValue as string!="400" ||
+                reopened.Combo("LiveConfirmations").SelectedValue as string!="4")
                 throw new Exception("Shortcut display after restart");
             Console.WriteLine("OK: V capture, hold, release, Ctrl+V passthrough and settings reload");
         }

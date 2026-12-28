@@ -13,8 +13,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Reflection;
 
-[assembly:AssemblyVersion("0.1.9.0")]
-[assembly:AssemblyFileVersion("0.1.9.0")]
+[assembly:AssemblyVersion("0.1.10.0")]
+[assembly:AssemblyFileVersion("0.1.10.0")]
 internal sealed partial class NativePanel
 {
     public Func<bool> CanUpdate;
@@ -125,7 +125,7 @@ internal sealed partial class NativePanel
         Label("Version","VoiceKey "+currentVersion);
         Label("SidebarVersion","v"+currentVersion);
         var cards=Get<ItemsControl>("ReleaseList");
-        cards.ItemsSource=new[]{new Release{tag_name="v"+currentVersion,body="Потоковый Live для TinyASR, настройка интервала и обновление без копирования текста из трея."}};
+        cards.ItemsSource=new[]{new Release{tag_name="v"+currentVersion,body="Стабильность Live от ×2 до ×5, ускоренная вставка первого слова TinyASR и оценка ошибок WER в тесте скорости."}};
         var check=Get<Button>("CheckUpdate");
         var fetch=Get<Button>("FetchUpdate");
         Release latest=null;

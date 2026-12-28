@@ -11,12 +11,37 @@ using System.Windows.Controls;
 
 internal static partial class Engine
 {
+    internal const string ReferenceText="Проверь, пожалуйста, сколько свободного места осталось на сервере. А потом открой настройки проекта.";
+
+    internal static (int errors,int count) WordErrors(string reference,string actual)
+    {
+        var expected=Words(reference);
+        var row=Enumerable.Range(0,expected.Length+1).ToArray();
+        foreach(var word in Words(actual))
+        {
+            int diagonal=row[0]++;
+            for(int i=1;i<row.Length;i++)
+            {
+                int above=row[i];
+                row[i]=word==expected[i-1]?diagonal:1+Math.Min(diagonal,Math.Min(above,row[i-1]));
+                diagonal=above;
+            }
+        }
+        return (row[expected.Length],expected.Length);
+    }
+
+    static string Wer(string actual)
+    {
+        var (errors,count)=WordErrors(ReferenceText,actual);
+        return $"{100.0*errors/count:0.#}% · ошибок: {errors}, слов в эталоне: {count}";
+    }
+
     public static Dictionary<string,string> Benchmark(Profile selected,IProgress<string> progress,CancellationToken cancel)
     {
         if(selected.url!=Profile.Local || !Packages.Ready(selected))
             throw new InvalidOperationException("Для теста выберите установленную локальную модель.");
         var p=new Profile {model=selected.model,acceleration=selected.acceleration,budget=selected.budget,
-            idleSeconds=selected.idleSeconds,liveIntervalMs=selected.liveIntervalMs,protocol="ws"};
+            idleSeconds=selected.idleSeconds,liveIntervalMs=selected.liveIntervalMs,liveConfirmations=selected.Confirmations,protocol="ws"};
         using var sample=typeof(Engine).Assembly.GetManifestResourceStream("benchmark.wav");
         using var input=new BinaryReader(sample);
         sample.Position=44;
@@ -53,14 +78,19 @@ internal static partial class Engine
                     }
                     finally {queue.CompleteAdding();}
                 });
-                double first=0,finished=0;
+                double first=0,finished=0,last=0,maxGap=0;
+                int updates=0;
+                string liveText="";
                 bool partial=false;
                 try
                 {
                     Consume(p,queue,(text,final,_)=>{
                         if(string.IsNullOrWhiteSpace(text))return;
-                        if(first==0){first=clock.Elapsed.TotalSeconds;partial=!final;}
-                        if(final)finished=clock.Elapsed.TotalSeconds;
+                        double now=clock.Elapsed.TotalSeconds;
+                        if(first==0){first=now;partial=!final;}
+                        if(final){finished=now;liveText=text;return;}
+                        if(updates++>0)maxGap=Math.Max(maxGap,now-last);
+                        last=now;
                     },cancel);
                 }
                 finally {feed.Cancel();playback.GetAwaiter().GetResult();}
@@ -79,7 +109,11 @@ internal static partial class Engine
                     ["Модель"]=model.Title+" · "+model.Precision,
                     ["Движок"]=Device+" · CPU до "+(p.budget+1)*25+"%",
                     ["Холодный запуск"]=$"{loaded:0.00} с",
+                    ["Интервал Live"]=$"{p.LiveInterval} мс",
+                    ["Стабильность Live"]="×"+p.Confirmations,
                     ["Первый текст"]=$"{first:0.00} с"+(partial?"":" · в конце"),
+                    ["Обновлений Live"]=updates.ToString(),
+                    ["Макс. пауза между ними"]=updates<2?"—":$"{maxGap:0.00} с",
                     ["После остановки"]=$"{Math.Max(0,finished-duration):0.00} с",
                     ["Повторный проход"]=$"{warm.Elapsed.TotalSeconds:0.00} с · {duration/warm.Elapsed.TotalSeconds:0.0}×",
                     ["CPU движка · среднее"]=$"{cpu:0.0}%",
@@ -90,6 +124,11 @@ internal static partial class Engine
                     var after=Packages.ReadGpu(true);
                     rows["Изменение VRAM системы"]=after.total>0?$"{free-after.free:+0;-0;0} МБ":"—";
                 }
+                rows["WER · Live"]=Wer(liveText);
+                rows["WER · повтор"]=Wer(text);
+                rows["Эталон"]=ReferenceText;
+                rows["Текст Live"]=liveText;
+                rows["Текст повтора"]=text;
                 return rows;
             }
             catch {Stop();throw;}
@@ -156,7 +195,7 @@ internal sealed partial class NativePanel
             job.Token.ThrowIfCancellationRequested();
             result.ItemsSource=rows;
             copy.Visibility=Visibility.Visible;
-            statusText.Text="Live · 9,55 с аудио. Скорость измерена без ожидания речи.";
+            statusText.Text="9,55 с речи. WER — доля ошибок в словах, без учёта регистра, пунктуации и разницы е/ё. Чем ниже, тем лучше.";
             result.BringIntoView();
         }
         catch(Exception ex)

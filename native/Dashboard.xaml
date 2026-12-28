@@ -89,7 +89,7 @@
           <DataTemplate>
             <DockPanel Margin="0,4">
               <TextBlock Text="{Binding Key}" Foreground="#53647A" Margin="0,0,12,0"/>
-              <TextBlock Text="{Binding Value}" TextAlignment="Right" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding Value}" TextWrapping="Wrap" TextAlignment="Right" FontWeight="SemiBold"/>
             </DockPanel>
           </DataTemplate>
         </ItemsControl.ItemTemplate>

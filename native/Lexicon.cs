@@ -143,10 +143,21 @@ internal sealed class Lexicon
     }
 
     readonly Dictionary<string,string> replacements=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> unfinished=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     readonly string[] personal,topic;
     readonly Regex pattern;
-    public Lexicon(string custom,int[] packs)
+    public Lexicon(string custom,int[] packs,bool tiny=false)
     {
+        if(tiny)
+        {
+            replacements["аср"]="ASR";
+            foreach(var name in new[]{"тинни","тини","тинний","тайни","tiny"})
+                foreach(var suffix in new[]{"аср","асэр","эй эс ар","asr","acp"})
+                {
+                    replacements[name+" "+suffix]="TinyASR";
+                    replacements[name+suffix]="TinyASR";
+                }
+        }
         Technology=packs.Contains(Tech) && Installed(Tech);
         if(Technology)
         {
@@ -168,10 +179,30 @@ internal sealed class Lexicon
         personal=words.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         topic=packs.Where(i=>i!=Tech).SelectMany(Load).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if(replacements.Count!=0)
+        {
+            foreach(var key in replacements.Keys)
+                for(int i=key.IndexOf(' ');i>0;i=key.IndexOf(' ',i+1))unfinished.Add(key.Substring(0,i));
             pattern=new Regex(@"(?<![\w/@.])(?:"+string.Join("|",replacements.Keys.OrderByDescending(s=>s.Length).Select(Regex.Escape))+@")(?![\w/@])",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        }
     }
     public bool Technology {get;}
     public string Replace(string text)=>pattern==null?text:pattern.Replace(text,m=>replacements.TryGetValue(m.Value,out var replacement)?replacement:m.Value);
+    public string CompleteWords(string prefix)
+    {
+        if(unfinished.Count==0)return prefix;
+        for(int i=Math.Max(0,prefix.Length-100);i<prefix.Length;i++)
+            if((i==0 || prefix[i-1]==' ') && unfinished.Contains(prefix.Substring(i)))
+                return prefix.Substring(0,i).TrimEnd();
+        return prefix;
+    }
+
+    public string TinyPrompt()
+    {
+        // TinyASR accepts up to 64 explicit phrases, rather than a Whisper-style paragraph.
+        var terms=personal.Concat(new[]{"TinyASR"});
+        if(Technology)terms=terms.Concat(new[]{"React","Docker Compose","TypeScript","nginx","API","GitHub","WebStorm","Redis","PostgreSQL","Proxmox","DentBoard","OpenCode","Whisper"}).Concat(replacements.Values);
+        return string.Join("\n",terms.Concat(topic).Distinct(StringComparer.OrdinalIgnoreCase).Take(64));
+    }
 
     // Use relevant entries in the next pass, not thousands of unrelated tokens.
     public string Prompt(string draft)

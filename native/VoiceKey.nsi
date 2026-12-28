@@ -14,11 +14,11 @@ OutFile "${SETUP_OUT}"
 InstallDir "$LOCALAPPDATA\Programs\VoiceKey"
 InstallDirRegKey HKCU "${UNKEY}" "InstallLocation"
 SetCompressor /SOLID lzma
-BrandingText "VoiceKey · 0.1.9"
-VIProductVersion "0.1.9.0"
+BrandingText "VoiceKey · 0.1.10"
+VIProductVersion "0.1.10.0"
 VIAddVersionKey "ProductName" "VoiceKey"
 VIAddVersionKey "FileDescription" "VoiceKey Setup"
-VIAddVersionKey "FileVersion" "0.1.9"
+VIAddVersionKey "FileVersion" "0.1.10"
 VIAddVersionKey "LegalCopyright" "VoiceKey"
 !define MUI_WELCOMEPAGE_TITLE "Установка VoiceKey"
 !define MUI_WELCOMEPAGE_TEXT "Голосовой ввод для Windows x64.$\r$\n$\r$\nВыберите модель при первом запуске. VoiceKey загрузит движок с GitHub и модель с Hugging Face. После загрузки для локальной диктовки интернет не нужен."
@@ -102,7 +102,7 @@ Section
   SetRegView 64
   WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "VoiceKey"
-  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "0.1.9"
+  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "0.1.10"
   WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\VoiceKey.exe"
   WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNKEY}" "NoModify" 1

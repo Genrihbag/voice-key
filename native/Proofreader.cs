@@ -20,16 +20,16 @@ internal static class Proofreader
         readonly StringBuilder raw=new StringBuilder();
         string sent="";
 
-        public string Push(string value,bool final)
+        public string Push(string value,bool final,bool completeWords=false)
         {
             if(final)return Clean(value,true);
             raw.Append(value);
             int end=raw.Length;
-            while(end>0 && !char.IsWhiteSpace(raw[end-1]))end--;
+            if(!completeWords)while(end>0 && !char.IsWhiteSpace(raw[end-1]))end--;
             if(end==0)return "";
             var complete=raw.ToString(0,end);
             // The comma before «скорее всего» depends on the second word.
-            var pending=Regex.Match(complete,@"\bскорее\s+$",RegexOptions.IgnoreCase);
+            var pending=Regex.Match(complete,@"\bскорее\s*$",RegexOptions.IgnoreCase);
             if(pending.Success)complete=complete.Substring(0,pending.Index);
             var clean=Clean(complete,false);
             // Punctuation after the last word can still change with the next fragment.
